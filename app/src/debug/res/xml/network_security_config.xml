@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cấu hình mạng cho bản DEBUG (ghi đè file cùng tên ở src/main).
+    - Cho phép HTTP để gọi backend chạy local (http://10.0.2.2:8000 hoặc IP LAN).
+      Thay cho android:usesCleartextTraffic="true" trước đây (bị bỏ qua khi có file này).
+    - Tin CA người dùng chỉ ở bản debug (debug-overrides) để soi lưu lượng bằng proxy;
+      chuỗi chứng chỉ dùng CA người dùng thì tự động không kiểm tra CT.
+    - Vẫn bật CT cho các host công khai để phát hiện sớm lỗi trước khi lên release.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+        <certificateTransparency enabled="true" />
+        <domainEncryption mode="enabled" />
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

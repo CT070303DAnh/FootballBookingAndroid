@@ -1,0 +1,5 @@
+Giả lập: verify_id_token 80 ms, Firestore tx 60 ms
+kịch bản: A. token rác từ 1 IP | request: 300 | mã HTTP: {401: 300} | gọi Firebase Auth: 300 | transaction Firestore: 0 | thời gian (ms): 930
+kịch bản: B. 1 tài khoản spam | request: 100 | mã HTTP: {200: 100} | gọi Firebase Auth: 100 | transaction Firestore: 100 | thời gian (ms): 453
+kịch bản: C. người dùng bình thường | request: 6 | mã HTTP: {200: 6} | gọi Firebase Auth: 6 | transaction Firestore: 3 | thời gian (ms): 151
+Chi phí 1 lần kiểm tra limiter: 0.70 µs

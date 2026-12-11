@@ -31,7 +31,7 @@
 ### Điểm nổi bật
 
 - 🤖 **AI Weighted Scoring** — Gợi ý sân phù hợp nhất dựa trên vị trí GPS, thời tiết real-time, đánh giá sân và lịch sử đặt
-- 💳 **VNPay Sandbox** — Thanh toán trực tuyến qua cổng VNPay
+- 💳 **PayOS (VietQR)** — Thanh toán trực tuyến qua PayOS, xác nhận bằng webhook có chữ ký
 - 📊 **Dashboard Analytics** — Biểu đồ doanh thu với MPAndroidChart (BarChart, PieChart, LineChart)
 - 🔔 **FCM Push Notification** — Thông báo realtime khi đơn được duyệt/từ chối
 - 🗺️ **Google Maps** — Xem vị trí sân trên bản đồ
@@ -50,7 +50,7 @@
 | 🕒 Tìm sân theo giờ | Chọn ngày + slot cố định 90 phút, chỉ hiển thị sân còn trống |
 | 📋 Chi tiết sân | Ảnh, thông tin, đánh giá, tiện ích, bản đồ |
 | 📅 Đặt sân | Chọn ngày → slot → dịch vụ → xác nhận |
-| 💳 Thanh toán | VNPay Sandbox (WebView + HMAC-SHA512) |
+| 💳 Thanh toán | PayOS VietQR (WebView + webhook HMAC-SHA256), tiền mặt, thanh toán sau |
 | 📜 Lịch sử đặt | Realtime listener, status chips, hủy đơn |
 | 🗺️ Bản đồ | Google Maps SDK hiển thị vị trí sân |
 | 👤 Hồ sơ | Thông tin cá nhân, đăng xuất |
@@ -147,7 +147,7 @@ S_history  = userBookCount / max
 | **Shimmer** | 0.5.0 | Skeleton loading |
 | **CircleImageView** | 3.1.0 | Avatar tròn |
 | **Navigation Component** | 2.8.0 | Điều hướng Fragment |
-| **VNPay Sandbox** | 2.1.0 | Thanh toán trực tuyến |
+| **PayOS SDK (backend)** | 1.1 | Thanh toán trực tuyến VietQR |
 | **OpenWeatherMap API** | 2.5 | Dữ liệu thời tiết realtime |
 
 ---
@@ -191,7 +191,7 @@ app/src/main/java/com/example/footballbooking/
 │   │   ├── pitch/                      # PitchDetail + Map
 │   │   ├── booking/                    # Book + History
 │   │   ├── ai/                         # AI Suggestion
-│   │   ├── payment/                    # VNPay WebView
+│   │   ├── payment/                    # PayOS WebView
 │   │   └── profile/                    # ProfileFragment
 │   ├── owner/                  ← NEW (Marketplace)
 │   │   ├── OwnerDashboardActivity.java
@@ -272,7 +272,7 @@ BACKEND_BASE_URL=https://your-api.example.com/
 PAYMENT_BASE_URL=https://your-api.example.com/
 ```
 
-VNPay TMN code và hash secret chỉ cấu hình trên backend, không đưa vào Android.
+Khoá PayOS (client id, API key, checksum key) chỉ cấu hình trên backend, không đưa vào Android.
 Xem [cấu hình thanh toán C3](docs/FIX_C3_PAYMENT_VERIFICATION.md) và
 [chuẩn bị khóa lịch C2](docs/FIX_C2_BOOKING_INTEGRITY.md) trước khi deploy.
 
@@ -312,7 +312,7 @@ Shift + F10 (hoặc ▶️ Run)
 
 ### Backend thanh toán
 
-Backend FastAPI chỉ phục vụ xác thực Firebase và thanh toán VNPay. Xem hướng dẫn chạy tại [`backend/README.md`](backend/README.md). Android emulator mặc định gọi `http://10.0.2.2:8000/`; AI gợi ý sân chạy trực tiếp trong ứng dụng và không cần LM Studio.
+Backend FastAPI phục vụ xác thực Firebase, thanh toán PayOS, xác nhận tiền mặt, đánh giá và quản lý tài khoản. Xem hướng dẫn chạy tại [`backend/README.md`](backend/README.md). Android emulator mặc định gọi `http://10.0.2.2:8000/`; AI gợi ý sân chạy trực tiếp trong ứng dụng và không cần LM Studio.
 
 ---
 
@@ -323,15 +323,6 @@ Backend FastAPI chỉ phục vụ xác thực Firebase và thanh toán VNPay. Xe
 | 👑 Admin | `admin@test.com` | `123456` | Quản lý toàn hệ thống |
 | 🏟️ Chủ sân | `owner@test.com` | `123456` | Quản lý sân của mình |
 | ⚽ Khách hàng | `customer@test.com` | `123456` | Đặt sân, AI gợi ý |
-
-### Thẻ test VNPay Sandbox
-
-| Thông tin | Giá trị |
-|-----------|---------|
-| Số thẻ | `9704198526191432198` |
-| Tên chủ thẻ | `NGUYEN VAN A` |
-| Ngày hết hạn | `07/15` |
-| OTP | `123456` |
 
 ---
 
@@ -348,20 +339,13 @@ GET https://api.openweathermap.org/data/2.5/weather
 
 Cache: 10 phút | Dùng cho AI Scoring Engine
 
-### VNPay Sandbox
+### PayOS
 
-```
-POST https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-    ?vnp_TmnCode={TMN_CODE}
-    &vnp_Amount={amount × 100}
-    &vnp_SecureHash={HMAC-SHA512}
-    ...
-```
-
-Ứng dụng yêu cầu backend tạo URL qua `POST /payments/vnpay/sessions` với Firebase ID token.
-Backend lấy số tiền từ đơn và ký URL; IPN tại `GET /payments/vnpay/ipn` xác minh thanh toán.
-Return URL HTTPS chuyển về `vnpay://payment_result?payment_ref=...`; ứng dụng chỉ hiển thị
-thành công sau khi API trạng thái xác nhận `paid`. Callback không ghi Firestore.
+Ứng dụng yêu cầu backend tạo phiên qua `POST /payments/payos/sessions` với Firebase ID token.
+Backend lấy số tiền từ đơn trong Firestore và tạo link thanh toán PayOS. Chỉ webhook
+`POST /payments/payos/webhook` có chữ ký hợp lệ mới đánh dấu đơn `paid`. Return URL chuyển về
+`footballbooking://payment_result?payment_ref=...`; ứng dụng chỉ hiển thị thành công sau khi API
+trạng thái xác nhận `paid`.
 
 ### Firestore Collections
 

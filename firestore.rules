@@ -73,7 +73,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'description', 'type', 'address', 'location', 'imageUrls',
           'amenities', 'basePrice', 'updatedAt', 'moderationStatus',
-          'moderationReason', 'moderationBy', 'moderationAt'
+          'moderationReason', 'moderationBy', 'moderationAt',
+          'bookingPolicyVersion'
         ])
         && request.resource.data.get('ownerId', '') == resource.data.get('ownerId', '')
         && request.resource.data.get('pitchId', '') == resource.data.get('pitchId', '')
@@ -83,6 +84,7 @@ service cloud.firestore {
         && request.resource.data.get('description', '') is string
         && request.resource.data.get('description', '').size() <= 2000
         && request.resource.data.get('type', '') in ['5', '7', '11']
+        && request.resource.data.get('bookingPolicyVersion', 0) in [0, 2]
         && request.resource.data.get('address', '') is string
         && request.resource.data.get('address', '').size() > 0
         && request.resource.data.get('address', '').size() <= 300
@@ -433,8 +435,7 @@ service cloud.firestore {
         'pitchId', 'pitchName', 'pitchAddress', 'pitchType', 'pitchOwnerId',
         'bookingDate', 'slotId', 'startTime', 'endTime', 'services',
         'basePrice', 'surcharge', 'totalServicePrice', 'totalAmount',
-        'paymentStatus', 'paymentMethod', 'vnpayTransactionId',
-        'payosTransactionId', 'bookingStatus', 'matchStatus', 'note',
+        'paymentStatus', 'paymentMethod', 'payosTransactionId', 'bookingStatus', 'matchStatus', 'note',
         'adminNote', 'createdAt', 'updatedAt'
       ])
         && b.bookingId == id
@@ -449,8 +450,7 @@ service cloud.firestore {
         && b.services is list
         && b.services.size() <= 5
         && b.paymentStatus == 'unpaid'
-        && b.paymentMethod in ['cash', 'payos', 'vnpay', 'pay_later']
-        && b.get('vnpayTransactionId', null) == null
+        && b.paymentMethod in ['cash', 'payos', 'pay_later']
         && b.get('payosTransactionId', null) == null
         && b.get('adminNote', null) == null
         && b.bookingStatus == 'pending'
@@ -560,8 +560,27 @@ service cloud.firestore {
     }
 
     // ===== PITCHES =====
+    function canReadPitchDocument() {
+      return isActiveUser()
+        && (isAdmin()
+          || (isOwner() && resource.data.get('ownerId', '') == request.auth.uid)
+          || (resource.data.get('status', '') == 'available'
+            // Sân cũ chưa có moderationStatus được coi là đã duyệt,
+            // khớp với Pitch.getEffectiveModerationStatus() và rules đặt sân.
+            && resource.data.get('moderationStatus', 'approved') == 'approved'));
+    }
+
+    function canReadPitchSchedule(pitchId) {
+      let pitch = get(/databases/$(database)/documents/pitches/$(pitchId)).data;
+      return isActiveUser()
+        && (isAdmin()
+          || (isOwner() && pitch.get('ownerId', '') == request.auth.uid)
+          || (pitch.get('status', '') == 'available'
+            && pitch.get('moderationStatus', 'approved') == 'approved'));
+    }
+
     match /pitches/{pitchId} {
-      allow read: if isActiveUser();
+      allow read: if canReadPitchDocument();
 
       allow create: if isAdmin()
         || (isActiveUser() && isOwner()
@@ -574,7 +593,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /timeSlots/{slotId} {
-        allow read: if isActiveUser();
+        allow read: if canReadPitchSchedule(pitchId);
         // Schedule changes require temporarily disabling the fixed-slot policy.
         allow write: if isAdmin()
           && getAfter(/databases/$(database)/documents/pitches/$(pitchId)).data
@@ -582,7 +601,7 @@ service cloud.firestore {
       }
 
       match /availability/{dateId} {
-        allow read: if isActiveUser();
+        allow read: if canReadPitchSchedule(pitchId);
         allow create: if validAvailability(pitchId, dateId, {}, request.resource.data);
         allow update: if validAvailability(pitchId, dateId, resource.data, request.resource.data);
         allow delete: if false;
@@ -622,10 +641,6 @@ service cloud.firestore {
 
     // Payment documents are backend-only. The Android client must use the API.
     match /payment_sessions/{paymentId} {
-      allow read, write: if false;
-    }
-
-    match /vnpay_transactions/{transactionId} {
       allow read, write: if false;
     }
 

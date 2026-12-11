@@ -1,0 +1,6 @@
+OkHttp ConnectionPool benchmark (OkHttpConnectionPoolTest, JVM, loopback HTTP/1.1 Keep-Alive)
+Warm-up: 3 rounds x 5 requests; Measured: median of 11 rounds x 20 sequential requests
+- RetrofitClient ConnectionPool / Dispatcher count: 2 -> 1 (-50%)
+- TCP handshakes (accepts) for 20 requests: 20 -> 1 (-95%)
+- Median total latency for 20 requests: 45.29 ms -> 9.48 ms (4.78x faster, -79.1%)
+- Security checks: paymentClient.followRedirects() == false, no HttpLoggingInterceptor on paymentClient (2/2 tests PASSED)

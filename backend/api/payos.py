@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from services.rate_limit import PAYMENT_SESSION_BY_UID, auth_ip_guard, webhook_ip_guard
 from services.firestore_service import verify_firebase_token
 from services.payos_service import PaymentError, Settings, create_session, payment_status, reconcile_session, settle_webhook
 
@@ -18,7 +19,7 @@ class PaymentRequest(BaseModel):
     bookingId: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-def customer_uid(authorization: str | None = Header(default=None)):
+def customer_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = Header(default=None)):
     if not authorization or not authorization.startswith("Bearer "):
         logger.warning("PayOS session request rejected: missing or malformed Authorization header")
         raise HTTPException(401, "Thiếu Firebase ID token")
@@ -43,6 +44,7 @@ def _error(exc: Exception):
 
 @router.post("/sessions")
 async def post_session(payload: PaymentRequest, uid: str = Depends(customer_uid)):
+    PAYMENT_SESSION_BY_UID.check(uid)
     try:
         return JSONResponse(await create_session(uid, payload.bookingId),
                             headers={"Cache-Control": "no-store"})
@@ -72,7 +74,7 @@ def reconcile(payment_ref: str, uid: str = Depends(customer_uid)):
         _error(exc)
 
 
-@router.post("/webhook")
+@router.post("/webhook", dependencies=[Depends(webhook_ip_guard)])
 async def webhook(request: Request):
     try:
         payload = await request.json()

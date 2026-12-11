@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cấu hình bảo mật mạng cho bản RELEASE (bản debug ghi đè ở src/debug/res/xml).
+    Cú pháp theo https://developer.android.com/privacy-and-security/security-config
+
+    - cleartextTrafficPermitted="false": chặn mọi HTTP không mã hoá; backend/thanh toán
+      bắt buộc HTTPS (build.gradle.kts cũng kiểm tra URL release phải là https://).
+    - certificateTransparency: chỉ chấp nhận chứng chỉ đã ghi vào nhật ký CT công khai,
+      chống chứng chỉ giả/cấp nhầm (MITM). Android 16 (API 36): phải tự bật như dưới;
+      Android 17 (API 37): mặc định bật. Android 15 trở xuống: bỏ qua.
+    - domainEncryption (ECH): mã hoá tên miền (SNI) khi bắt tay TLS. Chỉ có hiệu lực trên
+      Android 17+ khi thư viện mạng và server cùng hỗ trợ ECH; nếu không, bắt tay thường.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+        <certificateTransparency enabled="true" />
+        <domainEncryption mode="enabled" />
+    </base-config>
+</network-security-config>

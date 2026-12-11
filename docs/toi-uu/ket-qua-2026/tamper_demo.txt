@@ -1,0 +1,17 @@
+[Backend] sửa 1 ký tự hash của httpx trong requirements.lock → pip install --require-hashes:
+ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE. ... someone may have tampered with them.
+    httpx==0.28.1 ... Expected sha256 05e98c5f... Got d909fccc...
+
+[Android] sửa 1 ký tự sha256 của okhttp-4.12.0.jar trong gradle/verification-metadata.xml → gradlew :app:compileDebugJavaWithJavac:
+FAILURE: Dependency verification failed for configuration ':app:debugCompileClasspath'
+  One artifact failed verification: okhttp-4.12.0.jar (com.squareup.okhttp3:okhttp:4.12.0) from repository MavenRepo
+  This can indicate that a dependency has been compromised. BUILD FAILED in 4s
+(đã khôi phục file gốc; build + 14 unit test đạt)
+
+[M1 pylock.toml] sửa 1 ký tự sha256 wheel httpx trong pylock.toml → uv pip install -r pylock.toml:
+error: Failed to download `httpx==0.28.1`  cause: Hash mismatch for `httpx==0.28.1`
+  Expected: sha256:0909fccc...  Computed: sha256:d909fccc...
+
+[M6 PEP 740] đưa hash 000…0 cho pydantic vào bước xác minh:
+hash thật   : verified GitHub:pydantic/pydantic
+hash bị tráo: INVALID VerificationError: Verification failed: subject does not match distribution digest

@@ -1,0 +1,9 @@
+== Backend (Python)
+  Khai báo trực tiếp       : 8 (ghim chính xác '==': 0)
+  requirements.lock        : có — 52 gói khoá phiên bản, 52 gói có hash SHA-256
+== Android (Gradle)
+  verification-metadata.xml: có — 552 thành phần, 962 file có SHA-256
+  JitPack giới hạn module  : có
+== SBOM
+  backend.cdx.json         : có — 52 thành phần
+{"backend": {"direct": 8, "direct_exact_pin": 0, "lock_file": true, "locked": 52, "hashed": 52}, "gradle": {"metadata": true, "verify_checksums": true, "components": 552, "artifacts": 962, "jitpack_scoped": true}, "sbom": {"backend_sbom": true, "components": 52}}

@@ -1,6 +1,7 @@
 package com.example.footballbooking.data.model;
 
 import com.google.firebase.Timestamp;
+import com.google.firebase.firestore.IgnoreExtraProperties;
 import com.google.firebase.firestore.ServerTimestamp;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +15,8 @@ import java.util.Map;
  * - matchStatus: trạng thái trận đấu thực tế (upcoming → playing → half_time → finished)
  * Hai trạng thái này hoàn toàn độc lập nhau.
  */
+// Đơn cũ có thể còn trường của luồng VNPay đã gỡ (vnpayTransactionId): bỏ qua khi đọc.
+@IgnoreExtraProperties
 public class Booking {
 
     private String bookingId;
@@ -47,7 +50,6 @@ public class Booking {
     private double totalAmount;         // = basePrice + surcharge + totalServicePrice
     private String paymentStatus;       // "unpaid", "paid", "refunded"
     private String paymentMethod;       // "payos", "cash", "pay_later"
-    private String vnpayTransactionId;  // legacy VNPay data
     private String payosTransactionId;  // null nếu chưa thanh toán PayOS
 
     // --- Trạng thái ---
@@ -125,9 +127,6 @@ public class Booking {
 
     public String getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
-
-    public String getVnpayTransactionId() { return vnpayTransactionId; }
-    public void setVnpayTransactionId(String vnpayTransactionId) { this.vnpayTransactionId = vnpayTransactionId; }
 
     public String getPayosTransactionId() { return payosTransactionId; }
     public void setPayosTransactionId(String payosTransactionId) { this.payosTransactionId = payosTransactionId; }

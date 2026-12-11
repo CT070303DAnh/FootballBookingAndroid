@@ -3,6 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from services.rate_limit import REVIEW_BY_UID, auth_ip_guard
 from services.firestore_service import verify_firebase_token
 from services.review_service import ReviewError, create_review
 
@@ -17,7 +18,7 @@ class ReviewRequest(BaseModel):
     comment: str = Field(default="", max_length=1000)
 
 
-def customer_uid(authorization: str | None = Header(default=None)) -> str:
+def customer_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Thiếu Firebase ID token")
     try:
@@ -28,6 +29,7 @@ def customer_uid(authorization: str | None = Header(default=None)) -> str:
 
 @router.post("")
 def post_review(payload: ReviewRequest, uid: str = Depends(customer_uid)):
+    REVIEW_BY_UID.check(uid)
     try:
         return create_review(uid, payload.bookingId, payload.rating, payload.comment)
     except ReviewError as exc:

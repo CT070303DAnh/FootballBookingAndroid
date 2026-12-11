@@ -44,7 +44,7 @@ beforeEach(async () => {
     ['blocked','customer','blocked'], ['pending','owner_pending','active']]) {
     await seed(`users/${uid}`, { uid, role, status });
   }
-  await seed('pitches/pitch', { ownerId: 'owner', name: 'Pitch', address: 'Address', type: '5', basePrice: 200000, status: 'available', bookingPolicyVersion: 2, useDefaultSlots: true });
+  await seed('pitches/pitch', { ownerId: 'owner', name: 'Pitch', address: 'Address', type: '5', basePrice: 200000, status: 'available', moderationStatus: 'approved', bookingPolicyVersion: 2, useDefaultSlots: true });
 });
 after(async () => { if (env) await env.cleanup(); });
 
@@ -55,6 +55,28 @@ test('private bookings readable only by customer, owning owner and admin', async
   await assertFails(getDocs(collection(dbFor('customer'), 'bookings')));
   await assertSucceeds(getDocs(query(collection(dbFor('customer'), 'bookings'), where('customerId', '==', 'customer'))));
   await assertSucceeds(getDocs(query(collection(dbFor('owner'), 'bookings'), where('pitchOwnerId', '==', 'owner'))));
+});
+
+test('only approved available pitches are discoverable by customers', async () => {
+  await seed('pitches/legacy', { ownerId: 'owner', name: 'Legacy', address: 'A', type: '5', basePrice: 1, status: 'available' });
+  await seed('pitches/review', { ownerId: 'owner', name: 'Review', address: 'A', type: '5', basePrice: 1, status: 'available', moderationStatus: 'pending' });
+  const customer = dbFor('customer');
+  // Sân cũ thiếu moderationStatus vẫn đọc được, giống cách app hiểu dữ liệu.
+  await assertSucceeds(getDoc(doc(customer, 'pitches/legacy')));
+  await assertSucceeds(getDoc(doc(customer, 'pitches/legacy/availability/2099-01-01')));
+  await assertFails(getDoc(doc(customer, 'pitches/review')));
+  await assertFails(getDoc(doc(customer, 'pitches/review/availability/2099-01-01')));
+  await assertFails(getDoc(doc(dbFor('stranger'), 'pitches/review')));
+  for (const uid of ['owner', 'admin']) await assertSucceeds(getDoc(doc(dbFor(uid), 'pitches/review')));
+  // Truy vấn khám phá sân (Home/Availability/lọc theo loại) phải được rules chấp nhận.
+  const discover = query(collection(customer, 'pitches'),
+    where('status', '==', 'available'), where('moderationStatus', '==', 'approved'));
+  const result = await assertSucceeds(getDocs(discover));
+  assert.deepEqual(result.docs.map(d => d.id), ['pitch']);
+  await assertSucceeds(getDocs(query(collection(customer, 'pitches'), where('type', '==', '5'),
+    where('status', '==', 'available'), where('moderationStatus', '==', 'approved'))));
+  await assertFails(getDocs(collection(customer, 'pitches')));
+  await assertSucceeds(getDocs(query(collection(dbFor('owner'), 'pitches'), where('ownerId', '==', 'owner'))));
 });
 
 test('profiles are private while availability remains readable by active users', async () => {
@@ -93,7 +115,7 @@ test('valid booking and availability commit together', async () => {
   await assertSucceeds(create(dbFor('customer')));
 });
 
-for (const method of ['cash', 'vnpay', 'pay_later']) {
+for (const method of ['cash', 'payos', 'pay_later']) {
   test(`booking with ${method} starts unpaid and locks the slot`, async () => {
     await assertSucceeds(create(dbFor('customer'), booking('b1', 'customer', {paymentMethod: method})));
     const saved = await getDoc(doc(dbFor('customer'), 'bookings/b1'));
@@ -106,13 +128,13 @@ for (const method of ['cash', 'vnpay', 'pay_later']) {
 test('no client role can mark a booking paid or forge server payment fields', async () => {
   await create(dbFor('customer'));
   for (const uid of ['customer','owner','admin']) {
-    for (const update of [{paymentStatus:'paid'}, {vnpayTransactionId:'123'}, {paymentSessionId:'fake'}, {paymentReviewRequired:false}]) {
+    for (const update of [{paymentStatus:'paid'}, {payosTransactionId:'123'}, {paymentSessionId:'fake'}, {paymentReviewRequired:false}]) {
       await assertFails(updateDoc(doc(dbFor(uid),'bookings/b1'),update));
     }
   }
 });
 test('payment session and bank transaction documents are inaccessible to clients', async () => {
-  for (const path of ['payment_sessions/ref','vnpay_transactions/123']) {
+  for (const path of ['payment_sessions/ref']) {
     await seed(path,{bookingId:'b1'});
     for (const uid of ['customer','owner','admin']) {
       const ref=doc(dbFor(uid),path);
@@ -126,12 +148,12 @@ test('payment session and bank transaction documents are inaccessible to clients
 test('verified payment fields survive cancellation and cannot be rewritten alongside it', async () => {
   await create(dbFor('customer'));
   await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(),'bookings/b1'),{
-    paymentStatus:'paid',paymentSessionId:'server-ref',vnpayTransactionId:'123',paymentReviewRequired:false,
+    paymentStatus:'paid',paymentSessionId:'server-ref',payosTransactionId:'123',paymentReviewRequired:false,
   }));
   await assertFails(transition(dbFor('customer'),'b1','cancelled',{paymentStatus:'refunded'}));
   await assertFails(transition(dbFor('customer'),'b1','cancelled',{paymentSessionId:'other'}));
   await assertSucceeds(transition(dbFor('customer'),'b1','cancelled'));
-  assert.equal((await getDoc(doc(dbFor('customer'),'bookings/b1'))).data().vnpayTransactionId,'123');
+  assert.equal((await getDoc(doc(dbFor('customer'),'bookings/b1'))).data().payosTransactionId,'123');
 });
 test('booking alone and orphan availability are rejected', async () => {
   const db = dbFor('customer');
@@ -146,7 +168,8 @@ for (const [label, extra] of [
   ['fake slot', { slotId: 'fake' }], ['changed time', { startTime: '06:01' }],
   ['invalid date', { bookingDate: '2099-02-30' }], ['past date', { bookingDate: '2020-01-01' }],
   ['paid on creation', { paymentStatus: 'paid' }], ['approved on creation', { bookingStatus: 'approved' }],
-  ['injected field', { refundAmount: 200000 }], ['fake transaction', { vnpayTransactionId: 'fake' }],
+  ['injected field', { refundAmount: 200000 }], ['fake transaction', { payosTransactionId: 'fake' }],
+  ['removed VNPay method', { paymentMethod: 'vnpay' }],
 ]) {
   test(`reject ${label}`, async () => {
     const b = booking('b1', 'customer', extra);
@@ -210,7 +233,7 @@ test('schedule edits require disabling bookings and privileged review', async ()
   const slot = {startTime:'06:00',endTime:'07:30',isActive:true,isPeakHour:false,surcharge:0};
   await assertFails(setDoc(doc(dbFor('owner'),'pitches/pitch/timeSlots/slot_1'),slot));
   await assertFails(setDoc(doc(dbFor('admin'),'pitches/pitch/timeSlots/slot_1'),slot));
-  await assertSucceeds(updateDoc(doc(dbFor('admin'),'pitches/pitch'),{bookingPolicyVersion:0}));
+  await assertSucceeds(updateDoc(doc(dbFor('admin'),'pitches/pitch'),{bookingPolicyVersion:0, updatedAt: serverTimestamp()}));
   await assertSucceeds(setDoc(doc(dbFor('admin'),'pitches/pitch/timeSlots/slot_1'),slot));
 });
 test('owner approval cannot rewrite financial fields', async () => {

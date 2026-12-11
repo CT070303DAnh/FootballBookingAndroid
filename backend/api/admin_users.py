@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from firebase_admin import auth, firestore
 from pydantic import BaseModel, ConfigDict, Field
 
+from services.rate_limit import ADMIN_WRITE_BY_UID, auth_ip_guard
 from services.firestore_service import get_db, get_user, verify_firebase_token
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
@@ -41,7 +42,7 @@ class UpdateUserRequest(BaseModel):
     status: str = Field(max_length=20)
 
 
-def admin_uid(authorization: str | None = Header(default=None)) -> str:
+def admin_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Thiếu Firebase ID token")
     try:
@@ -106,7 +107,8 @@ def _target_profile(uid: str, current_admin_uid: str) -> dict[str, Any]:
 
 
 @router.post("", status_code=201)
-def create_user(payload: CreateUserRequest, _: str = Depends(admin_uid)):
+def create_user(payload: CreateUserRequest, admin_id: str = Depends(admin_uid)):
+    ADMIN_WRITE_BY_UID.check(admin_id)
     _validate_common(payload.email, payload.role, payload.status)
     record = None
     try:
@@ -137,6 +139,7 @@ def create_user(payload: CreateUserRequest, _: str = Depends(admin_uid)):
 
 @router.patch("/{uid}")
 def update_user(uid: str, payload: UpdateUserRequest, admin_id: str = Depends(admin_uid)):
+    ADMIN_WRITE_BY_UID.check(admin_id)
     _target_profile(uid, admin_id)
     email, role, status = _validate_common(payload.email, payload.role, payload.status)
     try:
@@ -164,6 +167,7 @@ def update_user(uid: str, payload: UpdateUserRequest, admin_id: str = Depends(ad
 
 @router.delete("/{uid}")
 def delete_user(uid: str, admin_id: str = Depends(admin_uid)):
+    ADMIN_WRITE_BY_UID.check(admin_id)
     profile = _target_profile(uid, admin_id)
     if profile.get("role") == "owner":
         pitch_query = get_db().collection("pitches").where("ownerId", "==", uid).limit(1).get()

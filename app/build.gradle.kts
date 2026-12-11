@@ -63,6 +63,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            // AGP >= 9.0: bật shrinkResources là R8 dùng "optimized resource shrinking"
+            // (gộp thu gọn resource vào pipeline tối ưu code — mới từ AGP 8.12/9.0, 2025).
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -74,6 +77,16 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests.all {
+            // gradlew :app:testDebugUnitTest -Pbenchmark → bật micro-benchmark
+            if (project.hasProperty("benchmark")) {
+                it.systemProperty("benchmark", "true")
+                it.outputs.upToDateWhen { false }
+            }
+        }
     }
 
     compileOptions {
@@ -88,6 +101,8 @@ dependencies {
     implementation(libs.material)
     implementation(libs.constraintlayout)
     implementation(libs.activity.ktx)
+    // Baseline Profile Installer — nạp trước hồ sơ AOT cho ART khi khởi động ứng dụng
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // ==================== LIFECYCLE (ViewModel + LiveData) ====================
     implementation("androidx.lifecycle:lifecycle-viewmodel:2.8.3")

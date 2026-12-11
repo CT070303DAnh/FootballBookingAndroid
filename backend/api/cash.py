@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from firebase_admin import firestore
 
+from services.rate_limit import CASH_CONFIRM_BY_UID, auth_ip_guard
 from services.firestore_service import get_db, get_user, verify_firebase_token
 
 router = APIRouter(prefix="/payments/cash", tags=["cash-payments"])
@@ -23,7 +24,7 @@ class CashConfirmationRequest(BaseModel):
     bookingId: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-def owner_uid(authorization: str | None = Header(default=None)) -> str:
+def owner_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Thiếu Firebase ID token")
     try:
@@ -82,4 +83,5 @@ def confirm_cash_payment(uid: str, booking_id: str) -> dict[str, Any]:
 
 @router.post("/confirm")
 def confirm(payload: CashConfirmationRequest, uid: str = Depends(owner_uid)):
+    CASH_CONFIRM_BY_UID.check(uid)
     return confirm_cash_payment(uid, payload.bookingId)

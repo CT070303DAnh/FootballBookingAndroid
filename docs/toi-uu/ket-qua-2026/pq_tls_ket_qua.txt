@@ -1,0 +1,6 @@
+python tools/pq_tls.py check (client: Python 3.14.10 / OpenSSL 3.5.9; s_client OpenSSL 3.5.8) — 16/11/2026
+127.0.0.1:8443  backend Python 3.13 (OpenSSL 3.0.16): chọn X25519;          322 B gửi / 809 B nhận;   trung vị 300 lần 4.66 ms; X25519MLKEM768: server KHÔNG hỗ trợ
+127.0.0.1:8444  backend Python 3.14 (OpenSSL 3.5.9):  chọn X25519MLKEM768;  1498 B gửi / 1899 B nhận; trung vị 300 lần 5.71 ms
+firestore.googleapis.com:443: chọn X25519MLKEM768; 1513 B / 4241 B; trung vị 15 lần 92.78 ms
+api-merchant.payos.vn:443:    chọn X25519MLKEM768; 1510 B / 3861 B; trung vị 15 lần 99.16 ms
+openssl speed: X25519 ecdh 0.048 ms/op; X25519MLKEM768 keygen 0.140 ms, encaps 0.177 ms, decaps 0.130 ms

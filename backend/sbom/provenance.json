@@ -1,0 +1,374 @@
+{
+  "verified": 29,
+  "total": 52,
+  "counts": {
+    "no-attestation": 23,
+    "verified": 29
+  },
+  "packages": [
+    {
+      "name": "annotated-doc",
+      "version": "0.0.5",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "annotated_doc-0.0.5-py3-none-any.whl"
+    },
+    {
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "annotated_types-0.8.0-py3-none-any.whl"
+    },
+    {
+      "name": "anyio",
+      "version": "4.15.1",
+      "status": "verified",
+      "publisher": "GitHub:agronholm/anyio",
+      "file": "anyio-4.15.1-py3-none-any.whl"
+    },
+    {
+      "name": "cachecontrol",
+      "version": "0.14.4",
+      "status": "verified",
+      "publisher": "GitHub:psf/cachecontrol",
+      "file": "cachecontrol-0.14.4-py3-none-any.whl"
+    },
+    {
+      "name": "certifi",
+      "version": "2026.7.22",
+      "status": "verified",
+      "publisher": "GitHub:certifi/python-certifi",
+      "file": "certifi-2026.7.22-py3-none-any.whl"
+    },
+    {
+      "name": "cffi",
+      "version": "2.1.1",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "cffi-2.1.1-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.5.2",
+      "status": "verified",
+      "publisher": "GitHub:jawah/charset_normalizer",
+      "file": "charset_normalizer-3.5.2-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "click",
+      "version": "8.5.0",
+      "status": "verified",
+      "publisher": "GitHub:pallets/click",
+      "file": "click-8.5.0-py3-none-any.whl"
+    },
+    {
+      "name": "cryptography",
+      "version": "50.0.2",
+      "status": "verified",
+      "publisher": "GitHub:pyca/cryptography",
+      "file": "cryptography-50.0.2-cp311-abi3-macosx_11_0_arm64.whl"
+    },
+    {
+      "name": "fastapi",
+      "version": "0.142.2",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "fastapi-0.142.2-py3-none-any.whl"
+    },
+    {
+      "name": "firebase-admin",
+      "version": "7.7.0",
+      "status": "verified",
+      "publisher": "GitHub:firebase/firebase-admin-python",
+      "file": "firebase_admin-7.7.0-py3-none-any.whl"
+    },
+    {
+      "name": "google-api-core",
+      "version": "2.40.0",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "google_api_core-2.40.0-py3-none-any.whl"
+    },
+    {
+      "name": "google-auth",
+      "version": "2.59.1",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "google_auth-2.59.1-py3-none-any.whl"
+    },
+    {
+      "name": "google-cloud-core",
+      "version": "2.8.0",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "google_cloud_core-2.8.0-py3-none-any.whl"
+    },
+    {
+      "name": "google-cloud-firestore",
+      "version": "2.34.0",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "google_cloud_firestore-2.34.0-py3-none-any.whl"
+    },
+    {
+      "name": "google-cloud-storage",
+      "version": "3.16.0",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "google_cloud_storage-3.16.0-py3-none-any.whl"
+    },
+    {
+      "name": "google-crc32c",
+      "version": "1.9.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "google_crc32c-1.9.0-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "google-resumable-media",
+      "version": "2.11.0",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "google_resumable_media-2.11.0-py3-none-any.whl"
+    },
+    {
+      "name": "googleapis-common-protos",
+      "version": "1.75.5",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "googleapis_common_protos-1.75.5-py3-none-any.whl"
+    },
+    {
+      "name": "grpcio",
+      "version": "1.84.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "grpcio-1.84.0-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "grpcio-status",
+      "version": "1.84.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "grpcio_status-1.84.0-py3-none-any.whl"
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "h11-0.16.0-py3-none-any.whl"
+    },
+    {
+      "name": "h2",
+      "version": "4.4.1",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "h2-4.4.1-py3-none-any.whl"
+    },
+    {
+      "name": "hpack",
+      "version": "4.2.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "hpack-4.2.0-py3-none-any.whl"
+    },
+    {
+      "name": "httpcore",
+      "version": "1.0.9",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "httpcore-1.0.9-py3-none-any.whl"
+    },
+    {
+      "name": "httptools",
+      "version": "0.8.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "httptools-0.8.0-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "httpx",
+      "version": "0.28.1",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "httpx-0.28.1-py3-none-any.whl"
+    },
+    {
+      "name": "hyperframe",
+      "version": "6.1.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "hyperframe-6.1.0-py3-none-any.whl"
+    },
+    {
+      "name": "idna",
+      "version": "3.20",
+      "status": "verified",
+      "publisher": "GitHub:kjd/idna",
+      "file": "idna-3.20-py3-none-any.whl"
+    },
+    {
+      "name": "msgpack",
+      "version": "1.2.3",
+      "status": "verified",
+      "publisher": "GitHub:msgpack/msgpack-python",
+      "file": "msgpack-1.2.3-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "opentelemetry-api",
+      "version": "1.45.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "opentelemetry_api-1.45.0-py3-none-any.whl"
+    },
+    {
+      "name": "payos",
+      "version": "1.1.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "payos-1.1.0-py3-none-any.whl"
+    },
+    {
+      "name": "proto-plus",
+      "version": "1.29.0",
+      "status": "verified",
+      "publisher": "Google",
+      "file": "proto_plus-1.29.0-py3-none-any.whl"
+    },
+    {
+      "name": "protobuf",
+      "version": "7.36.2",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "protobuf-7.36.2-py3-none-any.whl"
+    },
+    {
+      "name": "pyasn1",
+      "version": "0.6.4",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "pyasn1-0.6.4-py3-none-any.whl"
+    },
+    {
+      "name": "pyasn1-modules",
+      "version": "0.4.2",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "pyasn1_modules-0.4.2-py3-none-any.whl"
+    },
+    {
+      "name": "pycparser",
+      "version": "3.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "pycparser-3.0-py3-none-any.whl"
+    },
+    {
+      "name": "pydantic",
+      "version": "2.13.5",
+      "status": "verified",
+      "publisher": "GitHub:pydantic/pydantic",
+      "file": "pydantic-2.13.5-py3-none-any.whl"
+    },
+    {
+      "name": "pydantic-core",
+      "version": "2.46.5",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "pydantic_core-2.46.5-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "pyjwt",
+      "version": "2.15.1",
+      "status": "verified",
+      "publisher": "GitHub:jpadilla/pyjwt",
+      "file": "pyjwt-2.15.1-py3-none-any.whl"
+    },
+    {
+      "name": "python-dotenv",
+      "version": "1.2.4",
+      "status": "verified",
+      "publisher": "GitHub:theskumar/python-dotenv",
+      "file": "python_dotenv-1.2.4-py3-none-any.whl"
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "pyyaml-6.0.3-cp313-cp313-win_amd64.whl"
+    },
+    {
+      "name": "requests",
+      "version": "2.34.2",
+      "status": "verified",
+      "publisher": "GitHub:psf/requests",
+      "file": "requests-2.34.2-py3-none-any.whl"
+    },
+    {
+      "name": "starlette",
+      "version": "1.7.0",
+      "status": "verified",
+      "publisher": "GitHub:Kludex/starlette",
+      "file": "starlette-1.7.0-py3-none-any.whl"
+    },
+    {
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "status": "verified",
+      "publisher": "GitHub:python/typing_extensions",
+      "file": "typing_extensions-4.16.0-py3-none-any.whl"
+    },
+    {
+      "name": "typing-inspection",
+      "version": "0.4.4",
+      "status": "verified",
+      "publisher": "GitHub:pydantic/typing-inspection",
+      "file": "typing_inspection-0.4.4-py3-none-any.whl"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.4",
+      "status": "verified",
+      "publisher": "GitHub:python/tzdata",
+      "file": "tzdata-2026.4-py2.py3-none-any.whl"
+    },
+    {
+      "name": "urllib3",
+      "version": "2.8.0",
+      "status": "verified",
+      "publisher": "GitHub:urllib3/urllib3",
+      "file": "urllib3-2.8.0-py3-none-any.whl"
+    },
+    {
+      "name": "uvicorn",
+      "version": "0.54.0",
+      "status": "verified",
+      "publisher": "GitHub:Kludex/uvicorn",
+      "file": "uvicorn-0.54.0-py3-none-any.whl"
+    },
+    {
+      "name": "uvloop",
+      "version": "0.23.0",
+      "status": "verified",
+      "publisher": "GitHub:MagicStack/uvloop",
+      "file": "uvloop-0.23.0-cp313-cp313-macosx_10_13_universal2.whl"
+    },
+    {
+      "name": "watchfiles",
+      "version": "1.3.0",
+      "status": "no-attestation",
+      "publisher": null,
+      "file": "watchfiles-1.3.0-cp310-abi3-macosx_10_12_x86_64.whl"
+    },
+    {
+      "name": "websockets",
+      "version": "17.1",
+      "status": "verified",
+      "publisher": "GitHub:python-websockets/websockets",
+      "file": "websockets-17.1-cp313-cp313-win_amd64.whl"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+# Baseline Profile (HRF) — Football Pitch Booking AI
+# Biên dịch sẵn (AOT) các đường chạy nóng khởi động ứng dụng, danh sách sân và gợi ý AI
+# cho Android Runtime (ART) nhằm giảm chi phí biên dịch JIT khi mở ứng dụng.
+
+# Luồng khởi động & điều hướng chính
+Lcom/example/footballbooking/ui/auth/SplashActivity;
+HSPLcom/example/footballbooking/ui/auth/SplashActivity;->**(**)**
+Lcom/example/footballbooking/ui/auth/LoginActivity;
+HSPLcom/example/footballbooking/ui/auth/LoginActivity;->**(**)**
+Lcom/example/footballbooking/ui/customer/CustomerMainActivity;
+HSPLcom/example/footballbooking/ui/customer/CustomerMainActivity;->**(**)**
+
+# Tầng ViewModel, Repository, Network & Thuật toán AI Top-K
+Lcom/example/footballbooking/ui/customer/pitch/PitchViewModel;
+HSPLcom/example/footballbooking/ui/customer/pitch/PitchViewModel;->**(**)**
+Lcom/example/footballbooking/ui/customer/ai/AiViewModel;
+HSPLcom/example/footballbooking/ui/customer/ai/AiViewModel;->**(**)**
+Lcom/example/footballbooking/utils/AiScoringEngine;
+HSPLcom/example/footballbooking/utils/AiScoringEngine;->**(**)**
+Lcom/example/footballbooking/utils/AiScoringEngine$ScoredPitch;
+Lcom/example/footballbooking/utils/AiScoringEngine$Candidate;
+Lcom/example/footballbooking/utils/BackgroundThreadFactory;
+HSPLcom/example/footballbooking/utils/BackgroundThreadFactory;->**(**)**
+Lcom/example/footballbooking/data/repository/PitchRepository;
+HSPLcom/example/footballbooking/data/repository/PitchRepository;->**(**)**
+Lcom/example/footballbooking/data/repository/WeatherRepository;
+HSPLcom/example/footballbooking/data/repository/WeatherRepository;->**(**)**
+Lcom/example/footballbooking/data/remote/RetrofitClient;
+HSPLcom/example/footballbooking/data/remote/RetrofitClient;->**(**)**
+
+# Tầng Adapter RecyclerView (cuộn danh sách sân & AI)
+Lcom/example/footballbooking/ui/common/adapter/PitchAdapter;
+HSPLcom/example/footballbooking/ui/common/adapter/PitchAdapter;->**(**)**
+Lcom/example/footballbooking/ui/common/adapter/PitchAdapter$PitchViewHolder;
+HSPLcom/example/footballbooking/ui/common/adapter/PitchAdapter$PitchViewHolder;->**(**)**
+Lcom/example/footballbooking/ui/common/adapter/AiPitchAdapter;
+HSPLcom/example/footballbooking/ui/common/adapter/AiPitchAdapter;->**(**)**
+Lcom/example/footballbooking/ui/common/adapter/AiPitchAdapter$AiViewHolder;
+HSPLcom/example/footballbooking/ui/common/adapter/AiPitchAdapter$AiViewHolder;->**(**)**
+Lcom/example/footballbooking/data/model/Pitch;
+HSPLcom/example/footballbooking/data/model/Pitch;->**(**)**

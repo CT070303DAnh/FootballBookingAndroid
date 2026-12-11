@@ -4,6 +4,7 @@ The browser return/cancel URLs only navigate the app.  A verified PayOS
 webhook is the only path that marks a booking as paid.
 """
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -13,9 +14,11 @@ import re
 import secrets
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import weakref
 from zoneinfo import ZoneInfo
 
 from firebase_admin import firestore
+from starlette.concurrency import run_in_threadpool
 from google.cloud.firestore_v1.base_query import FieldFilter
 from payos import AsyncPayOS
 from payos.types import CreatePaymentLinkRequest
@@ -45,26 +48,13 @@ class Settings:
 
     @classmethod
     def load(cls) -> "Settings":
-        # During migration, derive the PayOS public host from the old ngrok
-        # return URL if explicit PayOS URLs have not been added yet.
-        legacy_url = os.getenv("VNPAY_RETURN_URL", "").strip()
-        legacy_parts = urlsplit(legacy_url)
-
-        def public_url(env_name: str, path: str) -> str:
-            configured = os.getenv(env_name, "").strip()
-            if configured:
-                return configured
-            if legacy_parts.scheme == "https" and legacy_parts.hostname:
-                return urlunsplit((legacy_parts.scheme, legacy_parts.netloc, path, "", ""))
-            return ""
-
         config = cls(
             client_id=os.getenv("PAYOS_CLIENT_ID", "").strip(),
             api_key=os.getenv("PAYOS_API_KEY", "").strip(),
             checksum_key=os.getenv("PAYOS_CHECKSUM_KEY", "").strip(),
-            return_url=public_url("PAYOS_RETURN_URL", "/payments/payos/return"),
-            cancel_url=public_url("PAYOS_CANCEL_URL", "/payments/payos/cancel"),
-            webhook_url=public_url("PAYOS_WEBHOOK_URL", "/payments/payos/webhook"),
+            return_url=os.getenv("PAYOS_RETURN_URL", "").strip(),
+            cancel_url=os.getenv("PAYOS_CANCEL_URL", "").strip(),
+            webhook_url=os.getenv("PAYOS_WEBHOOK_URL", "").strip(),
         )
         for value in (config.return_url, config.cancel_url, config.webhook_url):
             parsed = urlsplit(value)
@@ -76,12 +66,41 @@ class Settings:
         return config
 
 
+# Một AsyncPayOS (kèm một httpx.AsyncClient) cho mỗi event loop và bộ khóa.
+# Trước đây mỗi request tạo client mới và không đóng: rò rỉ kết nối, đồng
+# thời mất keep-alive nên mỗi lần gọi PayOS đều bắt tay TCP/TLS lại.
+_payos_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = weakref.WeakKeyDictionary()
+
+
 def get_payos_client(config: Settings) -> AsyncPayOS:
-    return AsyncPayOS(
-        client_id=config.client_id,
-        api_key=config.api_key,
-        checksum_key=config.checksum_key,
-    )
+    loop = asyncio.get_running_loop()
+    clients = _payos_clients.setdefault(loop, {})
+    key = (config.client_id, config.api_key, config.checksum_key)
+    client = clients.get(key)
+    if client is None:
+        client = AsyncPayOS(
+            client_id=config.client_id,
+            api_key=config.api_key,
+            checksum_key=config.checksum_key,
+        )
+        clients[key] = client
+    return client
+
+
+async def close_payos_clients() -> None:
+    """Đóng các client của event loop hiện tại (gọi khi app shutdown)."""
+    clients = _payos_clients.pop(asyncio.get_running_loop(), {})
+    for client in clients.values():
+        await client.aclose()
+
+
+def reset_payos_clients() -> None:
+    """Chỉ dùng cho test/benchmark."""
+    _payos_clients.clear()
+
+
+def _update_session(payment_ref: str, data: dict) -> None:
+    get_db().collection("payment_sessions").document(payment_ref).update(data)
 
 
 def amount_vnd(value) -> int:
@@ -218,9 +237,14 @@ def _reserve_session(uid: str, booking_id: str):
 
 
 async def create_session(uid: str, booking_id: str) -> dict:
+    started_at = time.perf_counter()
     config = Settings.load()
-    session, booking, is_new = _reserve_session(uid, booking_id)
+    # SDK Firestore là I/O đồng bộ: chạy trong threadpool để không chặn event
+    # loop (trước đây mọi request khác, kể cả webhook, phải xếp hàng chờ).
+    session, booking, is_new = await run_in_threadpool(_reserve_session, uid, booking_id)
     if not is_new:
+        logger.info("PayOS payment session reused in %.1f ms",
+                    (time.perf_counter() - started_at) * 1000)
         return _session_result(session, booking, include_url=True)
 
     payment_ref = session["paymentRef"]
@@ -240,7 +264,7 @@ async def create_session(uid: str, booking_id: str) -> dict:
         response = await get_payos_client(config).payment_requests.create(request)
     except Exception as exc:
         logger.exception("PayOS create payment link failed: %s", type(exc).__name__)
-        get_db().collection("payment_sessions").document(payment_ref).update({
+        await run_in_threadpool(_update_session, payment_ref, {
             "status": "failed",
             "failureReason": "payos_create_failed",
             "updatedAt": firestore.SERVER_TIMESTAMP,
@@ -260,8 +284,10 @@ async def create_session(uid: str, booking_id: str) -> dict:
         "payosStatus": response.status,
         "updatedAt": firestore.SERVER_TIMESTAMP,
     }
-    get_db().collection("payment_sessions").document(payment_ref).update(update)
+    await run_in_threadpool(_update_session, payment_ref, update)
     session.update({key: value for key, value in update.items() if key != "updatedAt"})
+    logger.info("PayOS payment session created in %.1f ms",
+                (time.perf_counter() - started_at) * 1000)
     return _session_result(session, booking, include_url=True)
 
 
@@ -291,12 +317,23 @@ def _parse_paid_at(value: str) -> datetime:
 
 
 async def settle_webhook(payload: dict) -> dict:
+    started_at = time.perf_counter()
     config = Settings.load()
     try:
         webhook = await get_payos_client(config).webhooks.verify(payload)
     except Exception as exc:
         raise PaymentError("Webhook PayOS không hợp lệ.", 400) from exc
 
+    # Truy vấn + transaction Firestore là I/O đồng bộ: chạy ngoài event loop.
+    result = await run_in_threadpool(_settle_verified_webhook, webhook)
+    logger.info("PayOS webhook settled with status=%s in %.1f ms",
+                result.get("status", "unknown"),
+                (time.perf_counter() - started_at) * 1000)
+    return result
+
+
+def _settle_verified_webhook(webhook) -> dict:
+    """Ghi nhận webhook đã được xác minh chữ ký. Chạy trong worker thread."""
     order_code = int(webhook.order_code)
     db = get_db()
     matches = list(db.collection("payment_sessions")

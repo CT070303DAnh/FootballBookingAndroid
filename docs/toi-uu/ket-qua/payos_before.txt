@@ -1,0 +1,8 @@
+Mô phỏng: Firestore tx 60 ms, update 20 ms, PayOS 120 ms
+            requests: 20
+            total_ms: 1670.9
+  avg_ms_per_request: 83.5
+      health_samples: 1
+       health_p50_ms: 1629.2
+       health_p95_ms: 1629.2
+        http_clients: 20

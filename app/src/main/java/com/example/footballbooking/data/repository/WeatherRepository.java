@@ -17,9 +17,12 @@ import retrofit2.Response;
 public class WeatherRepository {
     private final WeatherApiService weatherApiService;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private WeatherData cachedWeather;
-    private String cachedKey;
-    private long lastFetchTime;
+    // Cache dùng chung cả process: mỗi ViewModel có repository riêng (để hủy
+    // request độc lập), nhưng kết quả thời tiết hợp lệ được chia sẻ, nên mở lại
+    // màn AI với ViewModel mới không gọi lại API. Chỉ đọc/ghi trên main thread.
+    private static WeatherData cachedWeather;
+    private static String cachedKey;
+    private static long lastFetchTime;
     private long generation;
     private Call<WeatherData> activeCall;
     private static final long CACHE_DURATION_MS = 10 * 60 * 1000;
@@ -61,10 +64,11 @@ public class WeatherRepository {
                         if (requestGeneration != generation) return;
                         activeCall = null;
                         if (response.isSuccessful() && response.body() != null) {
-                            cachedWeather = response.body();
+                            WeatherData body = response.body();
+                            cachedWeather = body;
                             cachedKey = key;
                             lastFetchTime = SystemClock.elapsedRealtime();
-                            result.setValue(Resource.success(cachedWeather));
+                            result.setValue(Resource.success(body));
                         } else {
                             result.setValue(Resource.error("API Error: " + response.code(), null));
                         }

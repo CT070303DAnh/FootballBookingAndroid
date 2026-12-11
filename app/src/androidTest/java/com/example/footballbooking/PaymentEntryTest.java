@@ -25,7 +25,7 @@ public class PaymentEntryTest {
 
     @Test public void forgedSuccessDeepLinkNeverDisplaysPaid() {
         Intent intent = new Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(), PaymentActivity.class);
-        intent.setData(Uri.parse("vnpay://payment_result?vnp_ResponseCode=00&payment_ref=invalid"));
+        intent.setData(Uri.parse("footballbooking://payment_result?result=success&payment_ref=invalid"));
         try (ActivityScenario<PaymentActivity> scenario = ActivityScenario.launch(intent)) {
             scenario.onActivity(activity -> {
                 assertEquals(View.VISIBLE, activity.findViewById(R.id.layout_payment_result).getVisibility());

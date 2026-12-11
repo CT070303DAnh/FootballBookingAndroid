@@ -29,7 +29,7 @@ import java.util.Map;
  * LUỒNG HỦY ĐƠN:
  * 1. cancelBooking() → bookingStatus = "cancelled"
  * 2. Hoàn lại availability slot (status = available)
- * 3. Hoàn tiền nếu đã thanh toán (manual / VNPay refund)
+ * 3. Hoàn tiền nếu đã thanh toán (xử lý thủ công)
  */
 public class BookingRepository {
 
@@ -159,7 +159,6 @@ public class BookingRepository {
             booking.setBookingStatus(Constants.STATUS_PENDING);
             booking.setMatchStatus(Constants.MATCH_UPCOMING);
             booking.setPaymentStatus(Constants.PAYMENT_UNPAID);
-            booking.setVnpayTransactionId(null);
             booking.setPayosTransactionId(null);
             booking.setAdminNote(null);
             booking.setCreatedAt(null);
@@ -296,6 +295,7 @@ public class BookingRepository {
         bookingListListener = mDb.collection(Constants.COL_BOOKINGS)
                 .whereEqualTo("customerId", customerId)
                 .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(200)
                 .addSnapshotListener((snapshots, error) -> {
                     if (generation != historyGeneration) return;
                     if (error != null) {

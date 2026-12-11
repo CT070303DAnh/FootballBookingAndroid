@@ -9,6 +9,7 @@ import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QuerySnapshot;
 
 import java.text.SimpleDateFormat;
@@ -26,6 +27,11 @@ import java.util.TimeZone;
 /** Loads bookable pitches that are free for one fixed 90-minute slot. */
 public class AvailabilityRepository {
 
+    /** Kích thước một trang khi quét danh sách sân. */
+    private static final int PAGE_SIZE = 200;
+    /** Giới hạn an toàn: tối đa 10 trang (2.000 sân) cho một lần tìm. */
+    private static final int MAX_PAGES = 10;
+
     private final FirebaseFirestore db = FirebaseFirestore.getInstance();
 
     public Task<List<Pitch>> findAvailablePitches(String date, TimeSlot targetSlot) {
@@ -33,9 +39,7 @@ public class AvailabilityRepository {
             return Tasks.forException(new IllegalArgumentException("Ngày hoặc slot không hợp lệ"));
         }
 
-        return db.collection(Constants.COL_PITCHES)
-                .whereEqualTo("status", Constants.PITCH_AVAILABLE)
-                .get()
+        return loadDiscoverablePitches(null, new ArrayList<>(), 0)
                 .continueWithTask(task -> {
                     if (!task.isSuccessful()) {
                         Exception error = task.getException();
@@ -43,7 +47,7 @@ public class AvailabilityRepository {
                     }
 
                     List<Task<Pitch>> checks = new ArrayList<>();
-                    for (DocumentSnapshot document : task.getResult().getDocuments()) {
+                    for (DocumentSnapshot document : task.getResult()) {
                         Pitch pitch = document.toObject(Pitch.class);
                         if (pitch == null) continue;
                         if (pitch.getPitchId() == null || pitch.getPitchId().trim().isEmpty()) {
@@ -63,19 +67,67 @@ public class AvailabilityRepository {
                 });
     }
 
+    /**
+     * Quét các sân đang mở và đã duyệt theo từng trang PAGE_SIZE (startAfter theo
+     * ID document — thứ tự mặc định, không cần composite index). Một limit cố định
+     * sẽ âm thầm bỏ sót sân khi có nhiều hơn PAGE_SIZE sân; phân trang thì không,
+     * và số lượt đọc vẫn bằng đúng số sân khớp điều kiện.
+     * Không orderBy("rating") trên server: Firestore loại document thiếu rating.
+     */
+    private Task<List<DocumentSnapshot>> loadDiscoverablePitches(
+            DocumentSnapshot after, List<DocumentSnapshot> collected, int page) {
+        Query query = db.collection(Constants.COL_PITCHES)
+                .whereEqualTo("status", Constants.PITCH_AVAILABLE)
+                .whereEqualTo("moderationStatus", Constants.PITCH_MODERATION_APPROVED)
+                .limit(PAGE_SIZE);
+        if (after != null) query = query.startAfter(after);
+        return query.get().continueWithTask(task -> {
+            if (!task.isSuccessful()) {
+                Exception error = task.getException();
+                throw error != null ? error : new IllegalStateException("Không tải được danh sách sân");
+            }
+            List<DocumentSnapshot> documents = task.getResult().getDocuments();
+            collected.addAll(documents);
+            if (documents.size() < PAGE_SIZE || page + 1 >= MAX_PAGES) {
+                return Tasks.forResult(collected);
+            }
+            return loadDiscoverablePitches(documents.get(documents.size() - 1), collected, page + 1);
+        });
+    }
+
     private Task<Pitch> checkPitch(String date, TimeSlot targetSlot, Pitch pitch) {
-        if (pitch.getBookingPolicyVersion() != 2) {
+        if (pitch.getBookingPolicyVersion() != 2 || !pitch.isApprovedForDiscovery()) {
             return Tasks.forResult(null);
+        }
+
+        Task<DocumentSnapshot> availability = db.collection(Constants.COL_PITCHES)
+                .document(pitch.getPitchId())
+                .collection(Constants.SUB_AVAILABILITY)
+                .document(date)
+                .get();
+
+        // The fixed 90-minute policy already defines the default slots. Avoid
+        // one extra Firestore read per pitch when the pitch uses those slots.
+        if (pitch.getUseDefaultSlots()) {
+            // Vẫn phải xác nhận slot cần tìm thuộc lịch mặc định (kiểm tra trong bộ nhớ).
+            if (!isDefaultSlot(targetSlot)) return Tasks.forResult(null);
+            return availability.continueWith(task -> {
+                if (!task.isSuccessful()) {
+                    Exception error = task.getException();
+                    throw error != null ? error
+                            : new IllegalStateException("Không tải được trạng thái sân");
+                }
+                DocumentSnapshot availabilityDocument = task.getResult();
+                if (isPast(date, targetSlot.getStartTime())
+                        || isOccupied(availabilityDocument, targetSlot)) return null;
+                return pitch;
+            });
         }
 
         Task<QuerySnapshot> configuredSlots = db.collection(Constants.COL_PITCHES)
                 .document(pitch.getPitchId())
                 .collection(Constants.SUB_TIME_SLOTS)
-                .get();
-        Task<DocumentSnapshot> availability = db.collection(Constants.COL_PITCHES)
-                .document(pitch.getPitchId())
-                .collection(Constants.SUB_AVAILABILITY)
-                .document(date)
+                .limit(20)
                 .get();
 
         return Tasks.whenAllSuccess(configuredSlots, availability).continueWith(task -> {
@@ -88,6 +140,18 @@ public class AvailabilityRepository {
             if (isOccupied(availabilityDocument, targetSlot)) return null;
             return pitch;
         });
+    }
+
+    private static boolean isDefaultSlot(TimeSlot target) {
+        for (TimeSlot slot : BookingRepository.getDefaultTimeSlots()) {
+            if (slot.isActive()
+                    && slot.getSlotId().equals(target.getSlotId())
+                    && slot.getStartTime().equals(target.getStartTime())
+                    && slot.getEndTime().equals(target.getEndTime())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasFixedSlot(QuerySnapshot snapshot, Pitch pitch, TimeSlot target) {

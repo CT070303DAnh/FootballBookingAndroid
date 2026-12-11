@@ -4,3 +4,4 @@ __pycache__/
 *.py[cod]
 rag/faiss.index
 rag/chunks.json
+certs/

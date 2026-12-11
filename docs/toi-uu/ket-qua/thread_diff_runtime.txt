@@ -1,0 +1,13 @@
+Ket qua kiem chung toi uu luong nen Android, DiffUtil va Backend multi-worker (11/12/2026)
+
+1. Android BackgroundThreadFactory & DiffUtil (BackgroundThreadingAndDiffTest): 3/3 PASSED
+   - BackgroundThreadFactory: tao thread daemon co ten (fb-ai-score-1, fb-geocoder-1) va dat Process.THREAD_PRIORITY_BACKGROUND (Linux nice +10)
+   - DiffUtil benchmark (200 san, 1 san doi diem rating): notifyDataSetChanged rebind 200/200 item -> DiffUtil rebind dung 1/200 item (-99.5%)
+   - Nang cap 4 Adapter loai bo notifyDataSetChanged(): PitchAdapter (partial payload PAYLOAD_LOCATION), AdminPitchModerationAdapter (ListAdapter + DiffUtil), AdminUserAdapter (ListAdapter + DiffUtil + PAYLOAD_APPROVAL), CardTransactionAdapter (ListAdapter + DiffUtil)
+
+2. Backend anyio threadpool limiter & Redis Token Bucket (test_runtime_and_distributed_limiter.py): 3/3 PASSED (0.074s)
+   - recommended_threadpool_tokens(): gioi han mac dinh min(32, max(8, cpu_count * 2)), cau hinh duoc qua BACKEND_THREADPOOL_TOKENS
+   - configure_anyio_threadpool(): cap nhat truc tiep anyio.to_thread.current_default_thread_limiter().total_tokens trong lifespan
+   - DistributedTokenBucketLimiter (2 worker voi burst=5):
+     * RAM rieng tung worker: lot 10/5 request (lech 2x)
+     * Redis Lua nguyen tu dung chung: chan chinh xac 5/5 request (7 bi chan voi Retry-After > 0), hoi dung 1 token sau 6 giay

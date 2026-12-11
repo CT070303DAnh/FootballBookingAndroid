@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 /**
  * AiViewModel — Orchestrate AI gợi ý sân.
@@ -59,9 +60,16 @@ public class AiViewModel extends ViewModel {
     private androidx.lifecycle.Observer<Resource<WeatherData>> weatherObserver;
     private androidx.lifecycle.Observer<Resource<List<Booking>>> historyObserver;
     private boolean cleared;
+    private List<AiScoringEngine.ScoredPitch> cachedSuggestions;
+    private String cachedSuggestionKey;
+    private long cachedSuggestionAtMs;
+    private static final long SUGGESTION_CACHE_WINDOW_MS = 30_000L;
+    private static final int AI_TOP_K = 10;
     private long scoreGeneration;
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final java.util.concurrent.ExecutorService scoreExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService scoreExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(
+                    new com.example.footballbooking.utils.BackgroundThreadFactory("fb-ai-score"));
     private java.util.concurrent.Future<?> scoreTask;
 
     public AiViewModel() {
@@ -94,6 +102,15 @@ public class AiViewModel extends ViewModel {
      */
     public void loadAiSuggestions(Location location) {
         if (cleared) return;
+        String requestKey = buildSuggestionKey(location);
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (cachedSuggestions != null
+                && requestKey.equals(cachedSuggestionKey)
+                && now - cachedSuggestionAtMs < SUGGESTION_CACHE_WINDOW_MS) {
+            aiSuggestions.setValue(Resource.success(new ArrayList<>(cachedSuggestions)));
+            return;
+        }
+
         scoreGeneration++;
         cachedPitches = null;
         cachedWeather = null;
@@ -111,7 +128,16 @@ public class AiViewModel extends ViewModel {
     /** Force refresh (pull-to-refresh) */
     public void refresh() {
         weatherRepository.clearCache();
+        cachedSuggestions = null;
+        cachedSuggestionKey = null;
+        cachedSuggestionAtMs = 0L;
         loadAiSuggestions(userLocation);
+    }
+
+    private String buildSuggestionKey(Location location) {
+        if (location == null) return "default-location";
+        return String.format(Locale.US, "%.3f:%.3f",
+                location.getLatitude(), location.getLongitude());
     }
 
     // ============================================================
@@ -206,21 +232,29 @@ public class AiViewModel extends ViewModel {
         final Map<String, Integer> history = new HashMap<>(cachedHistoryMap);
         final Location location = userLocation == null ? null : new Location(userLocation);
         final WeatherData weather = cachedWeather;
+        final long scoringStartedAt = android.os.SystemClock.elapsedRealtime();
         if (scoreTask != null) scoreTask.cancel(true);
         scoreTask = scoreExecutor.submit(() -> {
-            List<AiScoringEngine.ScoredPitch> scored = AiScoringEngine.rankPitches(
+            // Chỉ tính top 10 (min-heap) thay vì xếp hạng toàn bộ rồi cắt.
+            List<AiScoringEngine.ScoredPitch> top10 = AiScoringEngine.rankTopPitches(
                     pitches,
-                    location,
+                    location != null ? location.getLatitude() : null,
+                    location != null ? location.getLongitude() : null,
                     weather,
-                    history
+                    history,
+                    AI_TOP_K
             );
-            // Chỉ lấy top 10 gợi ý
-            List<AiScoringEngine.ScoredPitch> top10 =
-                    scored.size() > 10 ? scored.subList(0, 10) : scored;
 
             mainHandler.post(() -> {
                 if (!cleared && generation == scoreGeneration) {
-                    aiSuggestions.setValue(Resource.success(new ArrayList<>(top10)));
+                    cachedSuggestions = new ArrayList<>(top10);
+                    cachedSuggestionKey = buildSuggestionKey(location);
+                    cachedSuggestionAtMs = android.os.SystemClock.elapsedRealtime();
+                    android.util.Log.d("AiViewModel", "scoring_ms="
+                            + (android.os.SystemClock.elapsedRealtime() - scoringStartedAt)
+                            + ", candidates=" + pitches.size()
+                            + ", topK=" + cachedSuggestions.size());
+                    aiSuggestions.setValue(Resource.success(new ArrayList<>(cachedSuggestions)));
                 }
             });
         });

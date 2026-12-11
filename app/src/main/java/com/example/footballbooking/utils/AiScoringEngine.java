@@ -6,9 +6,10 @@ import com.example.footballbooking.data.model.Pitch;
 import com.example.footballbooking.data.model.WeatherData;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 
 /**
  * AiScoringEngine — Thuật toán gợi ý sân thông minh bằng Weighted Scoring.
@@ -34,8 +35,23 @@ import java.util.Map;
  * │ Rating        │  25%     │ Chất lượng sân quan trọng          │
  * │ Lịch sử       │  20%     │ Sân quen → tâm lý thoải mái        │
  * └────────────────┴──────────┴───────────────────────────────────┘
+ *
+ * TỐI ƯU (xem docs/toi-uu/BAO_CAO_TOI_UU.md):
+ * - Top-K bằng min-heap kích thước K: O(n log K) thay vì sắp xếp toàn bộ O(n log n).
+ * - Chỉ tạo câu lý giải (StringBuilder + String.format) cho K sân được hiển thị,
+ *   không tạo cho mọi sân rồi bỏ đi.
+ * - Kiểm tra "mái che" một lần cho mỗi sân thay vì hai lần.
+ * - Khoảng cách dùng công thức Haversine thuần Java (không phụ thuộc
+ *   android.location), nên đo được bằng unit test trên JVM.
+ * Kết quả (thứ tự, điểm) giống hệt bản cũ — được kiểm chứng bằng
+ * AiScoringEngineTest.
  */
 public class AiScoringEngine {
+
+    /** Bán kính trung bình của Trái Đất (km), theo IUGG. */
+    private static final double EARTH_RADIUS_KM = 6371.0088;
+    /** Khoảng cách quy ước khi không có GPS hoặc sân không có tọa độ. */
+    private static final float UNKNOWN_DISTANCE_KM = 999f;
 
     /**
      * Kết quả gợi ý cho 1 sân — bao gồm điểm số và lý giải.
@@ -69,26 +85,67 @@ public class AiScoringEngine {
         }
     }
 
+    /** Điểm trung gian, chưa có câu lý giải. */
+    private static final class Candidate {
+        final int index;
+        final Pitch pitch;
+        final float total, dist, weather, rating, history, distKm;
+        final int bookCount;
+        final boolean cover;
+
+        Candidate(int index, Pitch pitch, float total, float dist, float weather,
+                  float rating, float history, float distKm, int bookCount, boolean cover) {
+            this.index = index; this.pitch = pitch; this.total = total;
+            this.dist = dist; this.weather = weather; this.rating = rating;
+            this.history = history; this.distKm = distKm;
+            this.bookCount = bookCount; this.cover = cover;
+        }
+    }
+
+    /** Điểm cao trước; bằng điểm thì giữ thứ tự đầu vào (như Collections.sort ổn định). */
+    private static final Comparator<Candidate> BEST_FIRST = (a, b) -> {
+        int byScore = Float.compare(b.total, a.total);
+        return byScore != 0 ? byScore : Integer.compare(a.index, b.index);
+    };
+
     // ============================================================
-    // METHOD CHÍNH: Tính điểm và xếp hạng tất cả sân
+    // METHOD CHÍNH
     // ============================================================
 
     /**
-     * Xếp hạng sân theo AI Score.
-     *
-     * @param pitches         Danh sách sân cần xếp hạng
-     * @param userLocation    Vị trí GPS của user (có thể null)
-     * @param weather         Dữ liệu thời tiết hiện tại (có thể null)
-     * @param bookingHistory  Map: pitchId → số lần user đã đặt sân này
-     * @return                Danh sách ScoredPitch đã sắp xếp giảm dần theo score
+     * Xếp hạng toàn bộ sân (giữ API cũ).
      */
     public static List<ScoredPitch> rankPitches(
             List<Pitch> pitches,
             Location userLocation,
             WeatherData weather,
             Map<String, Integer> bookingHistory) {
+        return rankTopPitches(pitches,
+                userLocation != null ? userLocation.getLatitude() : null,
+                userLocation != null ? userLocation.getLongitude() : null,
+                weather, bookingHistory, Integer.MAX_VALUE);
+    }
 
-        if (pitches == null || pitches.isEmpty()) return new ArrayList<>();
+    /**
+     * Lấy K sân điểm cao nhất, đã sắp xếp giảm dần theo AI Score.
+     *
+     * @param pitches         Danh sách sân cần xếp hạng
+     * @param userLat         Vĩ độ user (null nếu không có GPS)
+     * @param userLng         Kinh độ user (null nếu không có GPS)
+     * @param weather         Dữ liệu thời tiết hiện tại (có thể null)
+     * @param bookingHistory  Map: pitchId → số lần user đã đặt sân này
+     * @param limit           Số sân cần lấy (K)
+     */
+    public static List<ScoredPitch> rankTopPitches(
+            List<Pitch> pitches,
+            Double userLat,
+            Double userLng,
+            WeatherData weather,
+            Map<String, Integer> bookingHistory,
+            int limit) {
+
+        if (pitches == null || pitches.isEmpty() || limit <= 0) return new ArrayList<>();
+        final boolean hasUserLocation = userLat != null && userLng != null;
 
         // Tính max booking count để chuẩn hóa history score
         int maxBookingCount = 1;
@@ -98,23 +155,27 @@ public class AiScoringEngine {
             }
         }
 
-        List<ScoredPitch> results = new ArrayList<>();
         float weatherScore = weather != null ? weather.getWeatherScore() : 0.5f;
+        int capacity = Math.min(limit, pitches.size());
+        // Min-heap theo BEST_FIRST đảo ngược: đỉnh heap là ứng viên tệ nhất trong top-K.
+        PriorityQueue<Candidate> heap = new PriorityQueue<>(capacity + 1, BEST_FIRST.reversed());
 
-        for (Pitch pitch : pitches) {
+        for (int i = 0; i < pitches.size(); i++) {
+            Pitch pitch = pitches.get(i);
             // Bỏ qua sân đang bảo trì
             if (Constants.PITCH_MAINTENANCE.equals(pitch.getStatus())) continue;
 
             // 1. Distance Score
-            float distKm      = calcDistanceKm(pitch, userLocation);
-            float distScore   = calcDistanceScore(distKm, userLocation);
-
-            // 2. Weather Score (áp dụng như nhau cho tất cả sân)
-            // Sân có mái che → bonus thời tiết
-            float adjWeatherScore = weatherScore;
-            if (hasCover(pitch)) {
-                adjWeatherScore = Math.min(1.0f, weatherScore + 0.2f); // Bonus +20%
+            float distKm = UNKNOWN_DISTANCE_KM;
+            if (hasUserLocation && pitch.getLocation() != null) {
+                distKm = distanceKm(userLat, userLng,
+                        pitch.getLocation().getLatitude(), pitch.getLocation().getLongitude());
             }
+            float distScore = calcDistanceScore(distKm, hasUserLocation);
+
+            // 2. Weather Score — sân có mái che được cộng 20%
+            boolean cover = hasCover(pitch);
+            float adjWeatherScore = cover ? Math.min(1.0f, weatherScore + 0.2f) : weatherScore;
 
             // 3. Rating Score — chuẩn hóa từ [0-5] → [0-1]
             float ratingScore = pitch.getRating() / 5.0f;
@@ -127,46 +188,49 @@ public class AiScoringEngine {
             float histScore = maxBookingCount > 0
                     ? (float) bookCount / maxBookingCount : 0f;
 
-            // 5. TỔNG HỢP ĐIỂM với trọng số
+            // 5. TỔNG HỢP ĐIỂM với trọng số, clamp [0, 1]
             float totalScore = Constants.WEIGHT_DISTANCE * distScore
                     + Constants.WEIGHT_WEATHER  * adjWeatherScore
                     + Constants.WEIGHT_RATING   * ratingScore
                     + Constants.WEIGHT_HISTORY  * histScore;
-
-            // Clamp [0, 1]
             totalScore = Math.max(0f, Math.min(1f, totalScore));
 
-            // Tạo lý giải tự động
-            String recommendation = buildRecommendation(
-                    pitch, distKm, adjWeatherScore, ratingScore,
-                    histScore, weather, bookCount);
-
-            results.add(new ScoredPitch(
-                    pitch, totalScore,
-                    distScore, adjWeatherScore, ratingScore, histScore,
-                    distKm, recommendation
-            ));
+            // Heap đã đủ K: chỉ thay khi điểm cao hơn hẳn ứng viên tệ nhất.
+            // (Bằng điểm thì sân xuất hiện trước thắng, giống sắp xếp ổn định.)
+            if (heap.size() >= capacity) {
+                if (totalScore <= heap.peek().total) continue;
+                heap.poll();
+            }
+            heap.add(new Candidate(i, pitch, totalScore, distScore, adjWeatherScore,
+                    ratingScore, histScore, distKm, bookCount, cover));
         }
 
-        // Sắp xếp giảm dần theo tổng điểm
-        Collections.sort(results, (a, b) -> Float.compare(b.totalScore, a.totalScore));
+        List<Candidate> top = new ArrayList<>(heap);
+        top.sort(BEST_FIRST);
 
+        // Chỉ tạo câu lý giải cho K sân sẽ hiển thị
+        List<ScoredPitch> results = new ArrayList<>(top.size());
+        for (Candidate c : top) {
+            String recommendation = buildRecommendation(
+                    c.pitch, c.distKm, c.weather, c.rating, weather, c.bookCount, c.cover);
+            results.add(new ScoredPitch(c.pitch, c.total, c.dist, c.weather,
+                    c.rating, c.history, c.distKm, recommendation));
+        }
         return results;
     }
 
     // ============================================================
-    // PRIVATE HELPERS
+    // HELPERS
     // ============================================================
 
-    /** Tính khoảng cách km từ user đến sân */
-    private static float calcDistanceKm(Pitch pitch, Location userLocation) {
-        if (userLocation == null || pitch.getLocation() == null) return 999f;
-        float[] results = new float[1];
-        Location.distanceBetween(
-                userLocation.getLatitude(), userLocation.getLongitude(),
-                pitch.getLocation().getLatitude(), pitch.getLocation().getLongitude(),
-                results);
-        return results[0] / 1000f;
+    /** Khoảng cách mặt cầu (km) giữa hai tọa độ, công thức Haversine. */
+    public static float distanceKm(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return (float) (2 * EARTH_RADIUS_KM * Math.asin(Math.min(1.0, Math.sqrt(a))));
     }
 
     /**
@@ -180,14 +244,14 @@ public class AiScoringEngine {
      * 20 km → 0.14
      * ≥50 km → ≈ 0.0
      */
-    private static float calcDistanceScore(float distKm, Location userLocation) {
-        if (userLocation == null) return 0.5f; // Không có GPS → điểm trung bình
+    static float calcDistanceScore(float distKm, boolean hasUserLocation) {
+        if (!hasUserLocation) return 0.5f; // Không có GPS → điểm trung bình
         // Công thức: score = e^(-0.05 × distance)
         return (float) Math.exp(-0.05 * distKm);
     }
 
     /** Kiểm tra sân có mái che không */
-    private static boolean hasCover(Pitch pitch) {
+    static boolean hasCover(Pitch pitch) {
         if (pitch.getAmenities() == null) return false;
         for (String amenity : pitch.getAmenities()) {
             if (amenity != null && amenity.toLowerCase().contains("mái")) return true;
@@ -201,8 +265,7 @@ public class AiScoringEngine {
      */
     private static String buildRecommendation(
             Pitch pitch, float distKm, float weatherScore,
-            float ratingScore, float histScore,
-            WeatherData weather, int bookCount) {
+            float ratingScore, WeatherData weather, int bookCount, boolean cover) {
 
         StringBuilder sb = new StringBuilder();
 
@@ -234,7 +297,7 @@ public class AiScoringEngine {
         }
 
         // Mái che + thời tiết xấu
-        if (hasCover(pitch) && weatherScore < 0.5f) {
+        if (cover && weatherScore < 0.5f) {
             sb.append(" 🏠 (có mái che, phù hợp thời tiết này)");
         }
 

@@ -53,7 +53,8 @@ import java.util.concurrent.Executors;
 public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implements OnMapReadyCallback {
 
     private DialogAddEditPitchBinding binding;
-    private final ExecutorService geocoderExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService geocoderExecutor = Executors.newSingleThreadExecutor(
+            new com.example.footballbooking.utils.BackgroundThreadFactory("fb-geocoder"));
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private OwnerViewModel ownerViewModel;
     private FusedLocationProviderClient fusedLocationClient;

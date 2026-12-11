@@ -15,9 +15,11 @@ public class MutableLiveData<T> { public T value; public int emissions;
 public void setValue(T v) { value=v; emissions++; } }''',
 'com/example/footballbooking/data/model/Pitch.java': '''package com.example.footballbooking.data.model;
 public class Pitch { public String status="available"; public String getStatus(){return status;}
-public float getRating(){return 0;} }''',
+public float getRating(){return 0;}
+public boolean isApprovedForDiscovery(){return true;}
+public String getName(){return "";} public String getAddress(){return "";} }''',
 'com/example/footballbooking/utils/Constants.java': '''package com.example.footballbooking.utils;
-public class Constants { public static final String COL_PITCHES="pitches", PITCH_MAINTENANCE="maintenance", PITCH_CLOSED="closed", PITCH_AVAILABLE="available"; }''',
+public class Constants { public static final String COL_PITCHES="pitches", PITCH_MAINTENANCE="maintenance", PITCH_CLOSED="closed", PITCH_AVAILABLE="available", PITCH_MODERATION_APPROVED="approved"; }''',
 'com/google/firebase/firestore/ListenerRegistration.java': '''package com.google.firebase.firestore;
 public interface ListenerRegistration { void remove(); }''',
 'com/google/firebase/firestore/DocumentSnapshot.java': '''package com.google.firebase.firestore;
@@ -44,6 +46,7 @@ public void emit(){callback.accept(new QuerySnapshot(),null);} }
 public Query whereEqualTo(String k,String v){return this;}
 public Query whereGreaterThanOrEqualTo(String k,String v){return this;}
 public Query whereLessThanOrEqualTo(String k,String v){return this;}
+public Query limit(long n){return this;}
 public ListenerRegistration addSnapshotListener(BiConsumer<QuerySnapshot,Exception> c){
 Registration r=new Registration();r.callback=c;FirebaseFirestore.listeners.add(r);return r;}
 public Task<QuerySnapshot> get(){Task<QuerySnapshot> t=new Task<>();FirebaseFirestore.requests.add(t);return t;}

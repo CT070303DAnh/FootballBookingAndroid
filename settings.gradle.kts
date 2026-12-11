@@ -19,8 +19,13 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // JitPack — cần cho MPAndroidChart
-        maven { url = uri("https://jitpack.io") }
+        // JitPack — CHỈ cho MPAndroidChart (OWASP A03:2025 — chuỗi cung ứng).
+        // Không giới hạn thì JitPack có thể trả lời cho mọi group com.github.*
+        // (ví dụ com.github.bumptech.glide), mở đường cho thư viện bị tráo.
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeModule("com.github.PhilJay", "MPAndroidChart") }
+        }
     }
 }
 

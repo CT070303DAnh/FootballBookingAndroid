@@ -18,6 +18,7 @@ import com.example.footballbooking.databinding.ItemPitchCardBinding;
 import com.example.footballbooking.utils.Constants;
 
 import java.text.NumberFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -35,6 +36,8 @@ public class PitchAdapter extends ListAdapter<Pitch, PitchAdapter.PitchViewHolde
     public interface OnPitchClickListener {
         void onPitchClick(Pitch pitch);
     }
+
+    private static final String PAYLOAD_LOCATION = "payload_location";
 
     private final OnPitchClickListener listener;
     private android.location.Location userLocation; // GPS user — để tính khoảng cách
@@ -71,10 +74,12 @@ public class PitchAdapter extends ListAdapter<Pitch, PitchAdapter.PitchViewHolde
         this.listener = listener;
     }
 
-    /** Cập nhật vị trí user để tính khoảng cách */
+    /** Cập nhật vị trí user bằng partial payload — chỉ vẽ lại TextView khoảng cách, không rebind ảnh Glide */
     public void setUserLocation(android.location.Location location) {
         this.userLocation = location;
-        notifyDataSetChanged(); // Refresh để tính lại khoảng cách
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_LOCATION);
+        }
     }
 
     @NonNull
@@ -88,6 +93,16 @@ public class PitchAdapter extends ListAdapter<Pitch, PitchAdapter.PitchViewHolde
     @Override
     public void onBindViewHolder(@NonNull PitchViewHolder holder, int position) {
         holder.bind(getItem(position), listener, userLocation);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull PitchViewHolder holder, int position,
+                                 @NonNull List<Object> payloads) {
+        if (!payloads.isEmpty() && payloads.contains(PAYLOAD_LOCATION)) {
+            holder.bindDistance(getItem(position), userLocation);
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
     }
 
     // ============================================================
@@ -137,23 +152,7 @@ public class PitchAdapter extends ListAdapter<Pitch, PitchAdapter.PitchViewHolde
             binding.tvPrice.setText(priceText);
 
             // --- Khoảng cách (nếu có GPS) ---
-            if (userLocation != null && pitch.getLocation() != null) {
-                float[] results = new float[1];
-                Location.distanceBetween(
-                        userLocation.getLatitude(), userLocation.getLongitude(),
-                        pitch.getLocation().getLatitude(), pitch.getLocation().getLongitude(),
-                        results);
-                float distanceKm = results[0] / 1000f;
-                if (distanceKm < 1f) {
-                    binding.tvDistance.setText(
-                            String.format(Locale.getDefault(), "📍 %.0f m", results[0]));
-                } else {
-                    binding.tvDistance.setText(
-                            String.format(Locale.getDefault(), "📍 %.1f km", distanceKm));
-                }
-            } else {
-                binding.tvDistance.setText("📍 --");
-            }
+            bindDistance(pitch, userLocation);
 
             // --- Load ảnh với Glide ---
             String imageUrl = (pitch.getImageUrls() != null && !pitch.getImageUrls().isEmpty())
@@ -171,6 +170,26 @@ public class PitchAdapter extends ListAdapter<Pitch, PitchAdapter.PitchViewHolde
             binding.getRoot().setOnClickListener(v -> {
                 if (listener != null) listener.onPitchClick(pitch);
             });
+        }
+
+        void bindDistance(Pitch pitch, android.location.Location userLocation) {
+            if (userLocation != null && pitch.getLocation() != null) {
+                float[] results = new float[1];
+                Location.distanceBetween(
+                        userLocation.getLatitude(), userLocation.getLongitude(),
+                        pitch.getLocation().getLatitude(), pitch.getLocation().getLongitude(),
+                        results);
+                float distanceKm = results[0] / 1000f;
+                if (distanceKm < 1f) {
+                    binding.tvDistance.setText(
+                            String.format(Locale.getDefault(), "📍 %.0f m", results[0]));
+                } else {
+                    binding.tvDistance.setText(
+                            String.format(Locale.getDefault(), "📍 %.1f km", distanceKm));
+                }
+            } else {
+                binding.tvDistance.setText("📍 --");
+            }
         }
     }
 }

@@ -21,6 +21,8 @@ import java.util.Locale;
  */
 public class PitchRepository {
 
+    private static final long MAX_DISCOVERABLE_PITCHES = 200;
+
     private final FirebaseFirestore mDb;
 
     // Lưu listener để detach khi ViewModel bị destroyed (tránh memory leak)
@@ -65,6 +67,11 @@ public class PitchRepository {
         final long generation = listGeneration;
 
         pitchListListener = mDb.collection(Constants.COL_PITCHES)
+                .whereEqualTo("status", Constants.PITCH_AVAILABLE)
+                .whereEqualTo("moderationStatus", Constants.PITCH_MODERATION_APPROVED)
+                // Không orderBy("rating") trên server: Firestore loại bỏ document
+                // thiếu trường rating. Danh sách được sắp xếp theo rating ở client.
+                .limit(MAX_DISCOVERABLE_PITCHES)
                 .addSnapshotListener((snapshots, error) -> {
                     if (generation != listGeneration) return;
                     if (error != null) {
@@ -103,6 +110,9 @@ public class PitchRepository {
 
         pitchListListener = mDb.collection(Constants.COL_PITCHES)
                 .whereEqualTo("type", type)
+                .whereEqualTo("status", Constants.PITCH_AVAILABLE)
+                .whereEqualTo("moderationStatus", Constants.PITCH_MODERATION_APPROVED)
+                .limit(MAX_DISCOVERABLE_PITCHES)
                 .addSnapshotListener((snapshots, error) -> {
                     if (generation != listGeneration) return;
                     if (error != null) {

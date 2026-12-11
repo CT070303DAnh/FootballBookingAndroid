@@ -1,0 +1,4 @@
+M7 — app-release-unsigned.apk (AGP 9.2.1, R8, 18/11/2026)
+TRUOC (isMinifyEnabled only)       : 5026918 B; res files 1064 (991758 B); resources.arsc 1525028 B; dex 6030296 B
+SAU (+ isShrinkResources = true)   : 4216084 B; res files 744 (727198 B); resources.arsc 926660 B; dex 5962464 B
+Giam: 810834 B (-16.1%). Task moi trong log: convertShrunkResourcesToBinaryRelease

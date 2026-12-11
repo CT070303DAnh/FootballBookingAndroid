@@ -68,6 +68,7 @@ public class OwnerRepository {
         pitchListener = mDb.collection(Constants.COL_PITCHES)
                 .whereEqualTo("ownerId", ownerId)
                 .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(200)
                 .addSnapshotListener((snapshots, error) -> {
                     if (error != null) {
                         result.setValue(Resource.error(error.getMessage(), null));
@@ -216,6 +217,7 @@ public class OwnerRepository {
         bookingListener = mDb.collection(Constants.COL_BOOKINGS)
                 .whereEqualTo("pitchOwnerId", ownerId)  // field denormalized trong Booking
                 .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(200)
                 .addSnapshotListener((snapshots, error) -> {
                     if (error != null) {
                         result.setValue(Resource.error(error.getMessage(), null));

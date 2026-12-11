@@ -64,8 +64,6 @@ public final class Constants {
     public static final String PAYMENT_PAID     = "paid";
     public static final String PAYMENT_REFUNDED = "refunded";
     public static final String METHOD_PAYOS     = "payos";
-    /** Legacy value kept so old Firestore bookings remain readable. */
-    public static final String METHOD_VNPAY     = "vnpay";
     public static final String METHOD_CASH      = "cash";
     public static final String METHOD_PAY_LATER = "pay_later"; // Thanh toán sau
 

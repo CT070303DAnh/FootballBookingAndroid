@@ -5,6 +5,8 @@ import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
@@ -15,11 +17,31 @@ import com.example.footballbooking.utils.Constants;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
-public class AdminUserAdapter extends RecyclerView.Adapter<AdminUserAdapter.UserViewHolder> {
+public class AdminUserAdapter extends ListAdapter<User, AdminUserAdapter.UserViewHolder> {
+
+    private static final String PAYLOAD_PROGRESS = "payload_progress";
+
+    private static final DiffUtil.ItemCallback<User> DIFF_CALLBACK =
+            new DiffUtil.ItemCallback<User>() {
+                @Override
+                public boolean areItemsTheSame(@NonNull User oldItem, @NonNull User newItem) {
+                    return Objects.equals(oldItem.getUid(), newItem.getUid());
+                }
+
+                @Override
+                public boolean areContentsTheSame(@NonNull User oldItem, @NonNull User newItem) {
+                    return Objects.equals(oldItem.getDisplayName(), newItem.getDisplayName())
+                            && Objects.equals(oldItem.getEmail(), newItem.getEmail())
+                            && Objects.equals(oldItem.getPhoneNumber(), newItem.getPhoneNumber())
+                            && Objects.equals(oldItem.getRole(), newItem.getRole())
+                            && Objects.equals(oldItem.getStatus(), newItem.getStatus())
+                            && Objects.equals(oldItem.getAvatarUrl(), newItem.getAvatarUrl());
+                }
+            };
 
     private final Context context;
-    private List<User> userList = new ArrayList<>();
     private final OnUserStatusChangeListener listener;
     private final java.util.function.Consumer<User> approvalListener;
     private final java.util.function.Consumer<User> rejectionListener;
@@ -40,6 +62,7 @@ public class AdminUserAdapter extends RecyclerView.Adapter<AdminUserAdapter.User
                             java.util.function.Consumer<User> detailsListener,
                             java.util.function.Consumer<User> editListener,
                             java.util.function.Consumer<User> deleteListener) {
+        super(DIFF_CALLBACK);
         this.context = context;
         this.listener = listener;
         this.approvalListener = approvalListener;
@@ -52,24 +75,30 @@ public class AdminUserAdapter extends RecyclerView.Adapter<AdminUserAdapter.User
     public void setApprovalInProgress(boolean inProgress) {
         if (approvalInProgress == inProgress) return;
         approvalInProgress = inProgress;
-        notifyDataSetChanged();
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_PROGRESS);
+        }
     }
 
     public void setStatusChangeInProgress(boolean inProgress) {
         if (statusChangeInProgress == inProgress) return;
         statusChangeInProgress = inProgress;
-        notifyDataSetChanged();
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_PROGRESS);
+        }
     }
 
     public void setCrudInProgress(boolean inProgress) {
         if (crudInProgress == inProgress) return;
         crudInProgress = inProgress;
-        notifyDataSetChanged();
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_PROGRESS);
+        }
     }
 
+    @Override
     public void submitList(List<User> newList) {
-        this.userList = newList;
-        notifyDataSetChanged();
+        super.submitList(newList != null ? new ArrayList<>(newList) : null);
     }
 
     @NonNull
@@ -82,13 +111,17 @@ public class AdminUserAdapter extends RecyclerView.Adapter<AdminUserAdapter.User
 
     @Override
     public void onBindViewHolder(@NonNull UserViewHolder holder, int position) {
-        User user = userList.get(position);
-        holder.bind(user);
+        holder.bind(getItem(position));
     }
 
     @Override
-    public int getItemCount() {
-        return userList != null ? userList.size() : 0;
+    public void onBindViewHolder(@NonNull UserViewHolder holder, int position,
+                                 @NonNull List<Object> payloads) {
+        if (!payloads.isEmpty() && payloads.contains(PAYLOAD_PROGRESS)) {
+            holder.bindActionStates(getItem(position));
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
     }
 
     class UserViewHolder extends RecyclerView.ViewHolder {
@@ -97,6 +130,16 @@ public class AdminUserAdapter extends RecyclerView.Adapter<AdminUserAdapter.User
         public UserViewHolder(ItemAdminUserBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
+        }
+
+        public void bindActionStates(User user) {
+            boolean isActive = Constants.STATUS_ACTIVE.equals(user.getStatus());
+            boolean isAdmin = Constants.ROLE_ADMIN.equals(user.getRole());
+            binding.btnApproveOwner.setEnabled(isActive && !approvalInProgress);
+            binding.btnRejectOwner.setEnabled(isActive && !approvalInProgress);
+            binding.btnToggleStatus.setEnabled(!statusChangeInProgress && !isAdmin);
+            binding.btnEditUser.setEnabled(!crudInProgress && !isAdmin);
+            binding.btnDeleteUser.setEnabled(!crudInProgress && !isAdmin);
         }
 
         public void bind(User user) {
@@ -124,11 +167,9 @@ public class AdminUserAdapter extends RecyclerView.Adapter<AdminUserAdapter.User
             boolean isActive = Constants.STATUS_ACTIVE.equals(user.getStatus());
             binding.btnApproveOwner.setVisibility(Constants.ROLE_OWNER_PENDING.equals(user.getRole())
                     ? android.view.View.VISIBLE : android.view.View.GONE);
-            binding.btnApproveOwner.setEnabled(isActive && !approvalInProgress);
             binding.btnApproveOwner.setOnClickListener(v -> approvalListener.accept(user));
             binding.btnRejectOwner.setVisibility(Constants.ROLE_OWNER_PENDING.equals(user.getRole())
                     ? android.view.View.VISIBLE : android.view.View.GONE);
-            binding.btnRejectOwner.setEnabled(isActive && !approvalInProgress);
             binding.btnRejectOwner.setOnClickListener(v -> rejectionListener.accept(user));
             binding.btnViewDetails.setOnClickListener(v -> detailsListener.accept(user));
             binding.btnEditUser.setOnClickListener(v -> editListener.accept(user));
@@ -141,16 +182,8 @@ public class AdminUserAdapter extends RecyclerView.Adapter<AdminUserAdapter.User
                 String newStatus = isActive ? Constants.STATUS_BLOCKED : Constants.STATUS_ACTIVE;
                 listener.onStatusChange(user, newStatus);
             });
-            binding.btnToggleStatus.setEnabled(!statusChangeInProgress && !Constants.ROLE_ADMIN.equals(user.getRole()));
-            boolean isAdmin = Constants.ROLE_ADMIN.equals(user.getRole());
-            binding.btnEditUser.setEnabled(!crudInProgress && !isAdmin);
-            binding.btnDeleteUser.setEnabled(!crudInProgress && !isAdmin);
+            bindActionStates(user);
             binding.getRoot().setOnClickListener(v -> detailsListener.accept(user));
-            
-            // Prevent admin from blocking themselves
-            if (isAdmin) {
-                binding.btnToggleStatus.setEnabled(false);
-            }
         }
     }
 }

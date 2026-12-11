@@ -17,7 +17,7 @@ public class BookingSelectionTest {
             BookingViewModel vm = new BookingViewModel(new SavedStateHandle());
             ViewModelStore store = new ViewModelStore(); store.put("booking", vm);
             try {
-                for (String method : new String[]{"cash", "vnpay", "pay_later"}) {
+                for (String method : new String[]{"cash", "payos", "pay_later"}) {
                     vm.confirmBooking("", method);
                     assertTrue(vm.getCreateBookingResult().getValue().isError());
                     assertNotNull(vm.getCreateBookingResult().getValue().message);

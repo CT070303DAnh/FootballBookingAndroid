@@ -42,6 +42,7 @@ public class ReviewRepository {
 
         reviewsListener = db.collection(Constants.COL_REVIEWS)
                 .whereEqualTo("pitchId", pitchId)
+                .limit(100)
                 .addSnapshotListener((snapshots, error) -> {
                     if (error != null) {
                         result.setValue(Resource.error("Không tải được đánh giá: " + error.getMessage(), null));

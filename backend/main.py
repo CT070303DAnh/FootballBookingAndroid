@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -6,15 +7,23 @@ from fastapi import FastAPI
 
 load_dotenv(Path(__file__).parent / ".env")
 
-from api.payments import router as payments_router
 from api.payos import router as payos_router
 from api.reviews import router as reviews_router
 from api.cash import router as cash_router
 from api.admin_users import router as admin_users_router
-from services.payos_service import PaymentError, Settings as PayOSSettings
+from services.payos_service import PaymentError, Settings as PayOSSettings, close_payos_clients
+from services.runtime_tuning import configure_anyio_threadpool
 
-app = FastAPI(title="Football Booking Backend", version="0.1.0")
-app.include_router(payments_router)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    configure_anyio_threadpool()
+    yield
+    # Đóng httpx client dùng chung của PayOS khi server tắt.
+    await close_payos_clients()
+
+
+app = FastAPI(title="Football Booking Backend", version="0.1.0", lifespan=lifespan)
 app.include_router(payos_router)
 app.include_router(reviews_router)
 app.include_router(cash_router)

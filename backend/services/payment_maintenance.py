@@ -2,11 +2,14 @@
 from datetime import datetime, timedelta, timezone
 from firebase_admin import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
-from services.payment_service import get_db, VIETNAM, ONLINE_HOLD_MINUTES
+from services.firestore_service import get_db
+from services.payos_service import ONLINE_HOLD_MINUTES, VIETNAM
+
+ONLINE_METHODS = ("payos",)
 
 
 def online_deadline(booking):
-    if booking.get("paymentMethod") not in {"vnpay", "payos"} or not isinstance(booking.get("createdAt"), datetime):
+    if booking.get("paymentMethod") not in ONLINE_METHODS or not isinstance(booking.get("createdAt"), datetime):
         return None
     try:
         starts = datetime.strptime(booking["bookingDate"] + " " + booking["startTime"],
@@ -56,7 +59,7 @@ def expire_online_booking(booking_id, now=None):
 def run_once():
     db = get_db()
     count = 0
-    for method in ("vnpay", "payos"):
+    for method in ONLINE_METHODS:
         for snapshot in db.collection("bookings").where(filter=FieldFilter("paymentMethod", "==", method)).stream():
             if expire_online_booking(snapshot.id):
                 count += 1

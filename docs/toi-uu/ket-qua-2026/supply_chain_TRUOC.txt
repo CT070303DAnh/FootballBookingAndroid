@@ -1,0 +1,9 @@
+== Backend (Python)
+  Khai báo trực tiếp       : 8 (ghim chính xác '==': 0)
+  requirements.lock        : KHÔNG — 0 gói khoá phiên bản, 0 gói có hash SHA-256
+== Android (Gradle)
+  verification-metadata.xml: KHÔNG — 0 thành phần, 0 file có SHA-256
+  JitPack giới hạn module  : KHÔNG (mọi group com.github.* đều có thể bị trả về từ JitPack)
+== SBOM
+  backend.cdx.json         : KHÔNG — 0 thành phần
+{"backend": {"direct": 8, "direct_exact_pin": 0, "lock_file": false, "locked": 0, "hashed": 0}, "gradle": {"metadata": false, "components": 0, "artifacts": 0, "jitpack_scoped": false}, "sbom": {"backend_sbom": false, "components": 0}}

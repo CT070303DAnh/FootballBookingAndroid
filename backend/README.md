@@ -11,8 +11,21 @@
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install --require-hashes -r requirements.lock
+# hoặc theo chuẩn PEP 751: uv pip install -r pylock.toml
 ```
+
+Cả hai file khoá đúng phiên bản đã test, kèm hash SHA-256: thư viện bị tráo thì
+lệnh cài dừng lại. `requirements.txt` chỉ là khai báo trực tiếp; sau khi sửa nó,
+tạo lại hai file khoá:
+
+```powershell
+uv pip compile requirements.txt --generate-hashes --universal -o requirements.lock
+uv pip compile requirements.txt --universal --format pylock.toml -o pylock.toml
+```
+
+Kiểm tra chữ ký nguồn gốc (PEP 740) của các gói đã khoá, từ thư mục gốc repo:
+`pip install pypi-attestations` rồi `python tools/verify_provenance.py`.
 
 4. Start FastAPI from the `backend` directory:
 
