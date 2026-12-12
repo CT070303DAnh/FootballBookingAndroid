@@ -29,6 +29,8 @@ import java.util.HashSet;
  */
 public class BookingAdapter extends ListAdapter<Booking, BookingAdapter.BookingViewHolder> {
 
+    private static final String PAYLOAD_TIME_OR_REVIEW = "payload_time_or_review";
+
     public interface OnBookingActionListener {
         void onCancelClick(Booking booking);
         void onBookingClick(Booking booking);
@@ -70,12 +72,16 @@ public class BookingAdapter extends ListAdapter<Booking, BookingAdapter.BookingV
 
     public void setReviewedBookingIds(Set<String> bookingIds) {
         reviewedBookingIds = bookingIds == null ? new HashSet<>() : new HashSet<>(bookingIds);
-        notifyDataSetChanged();
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_TIME_OR_REVIEW);
+        }
     }
 
     /** Refreshes buttons whose visibility depends on the current clock. */
     public void refreshTimeSensitiveState() {
-        notifyDataSetChanged();
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_TIME_OR_REVIEW);
+        }
     }
 
     @NonNull
@@ -89,6 +95,16 @@ public class BookingAdapter extends ListAdapter<Booking, BookingAdapter.BookingV
     @Override
     public void onBindViewHolder(@NonNull BookingViewHolder holder, int position) {
         holder.bind(getItem(position), listener, currencyFmt, reviewedBookingIds);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull BookingViewHolder holder, int position,
+                                 @NonNull java.util.List<Object> payloads) {
+        if (!payloads.isEmpty() && payloads.contains(PAYLOAD_TIME_OR_REVIEW)) {
+            holder.bindTimeSensitiveActions(getItem(position), listener, reviewedBookingIds);
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
     }
 
     static class BookingViewHolder extends RecyclerView.ViewHolder {
@@ -118,17 +134,33 @@ public class BookingAdapter extends ListAdapter<Booking, BookingAdapter.BookingV
             // --- Booking Status chip ---
             applyBookingStatusStyle(booking.getBookingStatus());
 
-            // --- Match Status chip ---
-            applyMatchStatusStyle(booking);
-
             // --- Payment Status ---
             applyPaymentStatusStyle(booking.getPaymentStatus());
 
-            // --- Nút Hủy ---
+            // --- Các nút/trạng thái phụ thuộc đồng hồ và trạng thái đánh giá ---
+            bindTimeSensitiveActions(booking, listener, reviewedBookingIds);
+
+            boolean canChat = booking.getBookingId() != null
+                    && (Constants.STATUS_PENDING.equals(booking.getBookingStatus())
+                    || Constants.STATUS_APPROVED.equals(booking.getBookingStatus()));
+            b.btnChatOwner.setVisibility(canChat
+                    ? android.view.View.VISIBLE : android.view.View.GONE);
+            b.btnChatOwner.setOnClickListener(v -> {
+                if (listener != null) listener.onChatClick(booking);
+            });
+
+            b.getRoot().setOnClickListener(v -> {
+                if (listener != null) listener.onBookingClick(booking);
+            });
+        }
+
+        void bindTimeSensitiveActions(Booking booking, OnBookingActionListener listener,
+                                      Set<String> reviewedBookingIds) {
+            applyMatchStatusStyle(booking);
+
             boolean canCancel = booking.isCancellable() && !isPastMatchTime(booking);
             b.btnCancelBooking.setVisibility(canCancel
                     ? android.view.View.VISIBLE : android.view.View.GONE);
-
             b.btnCancelBooking.setOnClickListener(v -> {
                 if (listener != null) listener.onCancelClick(booking);
             });
@@ -142,19 +174,6 @@ public class BookingAdapter extends ListAdapter<Booking, BookingAdapter.BookingV
                     ? android.view.View.VISIBLE : android.view.View.GONE);
             b.btnReviewBooking.setOnClickListener(v -> {
                 if (listener != null) listener.onReviewClick(booking);
-            });
-
-            boolean canChat = booking.getBookingId() != null
-                    && (Constants.STATUS_PENDING.equals(booking.getBookingStatus())
-                    || Constants.STATUS_APPROVED.equals(booking.getBookingStatus()));
-            b.btnChatOwner.setVisibility(canChat
-                    ? android.view.View.VISIBLE : android.view.View.GONE);
-            b.btnChatOwner.setOnClickListener(v -> {
-                if (listener != null) listener.onChatClick(booking);
-            });
-
-            b.getRoot().setOnClickListener(v -> {
-                if (listener != null) listener.onBookingClick(booking);
             });
         }
 

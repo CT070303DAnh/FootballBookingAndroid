@@ -131,7 +131,7 @@ public class BookingActivity extends AppCompatActivity
             cal.set(year, month, dayOfMonth);
             bookingViewModel.onDateSelected(cal.getTimeInMillis());
             timeSlotAdapter.setSelectedSlotId(null);
-            serviceAdapter.notifyDataSetChanged();
+            serviceAdapter.refreshSelections();
             updatePriceUI();
         });
     }
@@ -371,25 +371,51 @@ public class BookingActivity extends AppCompatActivity
      * Tách ra class riêng nếu sau này cần tái sử dụng.
      */
     static class ServiceSelectAdapter
-            extends androidx.recyclerview.widget.RecyclerView.Adapter<ServiceSelectAdapter.VH> {
+            extends androidx.recyclerview.widget.ListAdapter<Service, ServiceSelectAdapter.VH> {
+
+        private static final String PAYLOAD_SELECTION = "payload_selection";
+
+        private static final androidx.recyclerview.widget.DiffUtil.ItemCallback<Service> DIFF =
+                new androidx.recyclerview.widget.DiffUtil.ItemCallback<Service>() {
+                    @Override
+                    public boolean areItemsTheSame(@androidx.annotation.NonNull Service o,
+                                                   @androidx.annotation.NonNull Service n) {
+                        return java.util.Objects.equals(o.getServiceId(), n.getServiceId());
+                    }
+
+                    @Override
+                    public boolean areContentsTheSame(@androidx.annotation.NonNull Service o,
+                                                      @androidx.annotation.NonNull Service n) {
+                        return java.util.Objects.equals(o.getName(), n.getName())
+                                && java.util.Objects.equals(o.getDescription(), n.getDescription())
+                                && java.util.Objects.equals(o.getUnit(), n.getUnit())
+                                && Double.compare(o.getPrice(), n.getPrice()) == 0
+                                && o.isActive() == n.isActive();
+                    }
+                };
 
         interface OnServiceToggleListener {
             void onToggle(Service service, boolean isChecked);
         }
 
-        private List<Service> services;
         private final OnServiceToggleListener listener;
         private final java.util.function.Predicate<Service> isSelected;
 
         ServiceSelectAdapter(java.util.function.Predicate<Service> isSelected,
                              OnServiceToggleListener listener) {
+            super(DIFF);
             this.isSelected = isSelected;
             this.listener = listener;
         }
 
         public void setServices(List<Service> services) {
-            this.services = services;
-            notifyDataSetChanged();
+            submitList(services != null ? new java.util.ArrayList<>(services) : null);
+        }
+
+        public void refreshSelections() {
+            if (getItemCount() > 0) {
+                notifyItemRangeChanged(0, getItemCount(), PAYLOAD_SELECTION);
+            }
         }
 
         @Override @androidx.annotation.NonNull
@@ -402,8 +428,7 @@ public class BookingActivity extends AppCompatActivity
 
         @Override
         public void onBindViewHolder(@androidx.annotation.NonNull VH h, int pos) {
-            if (services == null) return;
-            Service s = services.get(pos);
+            Service s = getItem(pos);
             h.b.cbService.setChecked(isSelected.test(s));
             h.b.tvServiceName.setText(s.getName());
             h.b.tvServiceDesc.setText(s.getDescription() + " / " + s.getUnit());
@@ -419,7 +444,14 @@ public class BookingActivity extends AppCompatActivity
         }
 
         @Override
-        public int getItemCount() { return services != null ? services.size() : 0; }
+        public void onBindViewHolder(@androidx.annotation.NonNull VH h, int pos,
+                                     @androidx.annotation.NonNull List<Object> payloads) {
+            if (!payloads.isEmpty() && payloads.contains(PAYLOAD_SELECTION)) {
+                h.b.cbService.setChecked(isSelected.test(getItem(pos)));
+                return;
+            }
+            super.onBindViewHolder(h, pos, payloads);
+        }
 
         static class VH extends androidx.recyclerview.widget.RecyclerView.ViewHolder {
             final com.example.footballbooking.databinding.ItemServiceSelectBinding b;

@@ -22,6 +22,8 @@ import java.util.Objects;
 
 public class OwnerBookingAdapter extends ListAdapter<Booking, OwnerBookingAdapter.OwnerBookingVH> {
 
+    private static final String PAYLOAD_CASH_STATE = "payload_cash_state";
+
     public interface OnOwnerBookingActionListener {
         void onApprove(Booking booking);
         void onReject(Booking booking);
@@ -62,7 +64,9 @@ public class OwnerBookingAdapter extends ListAdapter<Booking, OwnerBookingAdapte
 
     /** Refreshes the cash-confirmation button when the slot end time passes. */
     public void refreshTimeSensitiveState() {
-        notifyDataSetChanged();
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_CASH_STATE);
+        }
     }
 
     @NonNull
@@ -75,6 +79,16 @@ public class OwnerBookingAdapter extends ListAdapter<Booking, OwnerBookingAdapte
     @Override
     public void onBindViewHolder(@NonNull OwnerBookingVH holder, int position) {
         holder.bind(getItem(position), listener, currencyFmt);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull OwnerBookingVH holder, int position,
+                                 @NonNull java.util.List<Object> payloads) {
+        if (!payloads.isEmpty() && payloads.contains(PAYLOAD_CASH_STATE)) {
+            holder.bindCashConfirmation(getItem(position), listener);
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
     }
 
     static class OwnerBookingVH extends RecyclerView.ViewHolder {
@@ -129,6 +143,11 @@ public class OwnerBookingAdapter extends ListAdapter<Booking, OwnerBookingAdapte
                 if (listener != null) listener.onChatClick(bk);
             });
 
+            bindCashConfirmation(bk, listener);
+        }
+
+        void bindCashConfirmation(Booking bk, OnOwnerBookingActionListener listener) {
+            boolean isApproved = Constants.STATUS_APPROVED.equals(bk.getBookingStatus());
             boolean canConfirmCash = isApproved
                     && Constants.METHOD_CASH.equals(bk.getPaymentMethod())
                     && Constants.PAYMENT_UNPAID.equals(bk.getPaymentStatus())

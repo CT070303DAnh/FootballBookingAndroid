@@ -115,6 +115,28 @@ class RuntimeAndDistributedLimiterTest(unittest.TestCase):
         self.assertEqual(0.0, redis_w2.hit("uid-spam"))
         self.assertGreater(redis_w1.hit("uid-spam"), 0.0)
 
+    def test_production_rate_limiters_wire_into_redis_lua_and_fallback(self) -> None:
+        """Kiểm chứng 6 bộ limiter thực tế trong rate_limit.py tự chạy qua Redis Lua khi cấu hình."""
+        from fastapi import HTTPException
+        from services import rate_limit
+
+        shared_redis = _InMemoryAtomicRedisStub()
+        try:
+            mode = rate_limit.configure_redis_limiters(shared_redis)
+            self.assertEqual("redis", mode)
+            self.assertTrue(all(l.backend_mode == "redis" for l in rate_limit.ALL_LIMITERS))
+
+            # PAYMENT_SESSION_BY_UID có burst = 5 -> 5 lần đầu cho qua, lần thứ 6 ném HTTP 429
+            for _ in range(5):
+                rate_limit.PAYMENT_SESSION_BY_UID.check("uid-wired-redis")
+            with self.assertRaises(HTTPException) as ctx:
+                rate_limit.PAYMENT_SESSION_BY_UID.check("uid-wired-redis")
+            self.assertEqual(429, ctx.exception.status_code)
+            self.assertGreaterEqual(shared_redis.eval_calls, 6)
+        finally:
+            self.assertEqual("memory", rate_limit.configure_redis_limiters(None))
+            rate_limit.reset_all()
+
 
 if __name__ == "__main__":
     unittest.main()

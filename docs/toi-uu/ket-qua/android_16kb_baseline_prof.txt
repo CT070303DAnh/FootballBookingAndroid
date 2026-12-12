@@ -1,9 +1,13 @@
-Kiem chung Baseline Profile & tuong thich trang nho 16 KB (11/12/2026)
-Build: .\gradlew.bat :app:assembleRelease -> BUILD SUCCESSFUL (exit 0)
-Tasks Baseline Profile da chay: :app:mergeReleaseArtProfile, :app:expandReleaseArtProfileWildcards, :app:compileReleaseArtProfile
-- assets/dexopt/baseline.prof : 2.846 B (truoc) -> 3.138 B (sau, +292 B quy tac hot-path cua ung dung)
-- assets/dexopt/baseline.profm: 398 B (truoc) -> 428 B (sau)
+Kiem chung Baseline Profile, R8 & tuong thich trang nho 16 KB tren nhanh main (12/12/2026)
+Build: .\gradlew.bat :app:testDebugUnitTest :app:assembleRelease -> BUILD SUCCESSFUL (exit 0, 3m 19s)
+Tasks da chay: :app:mergeReleaseArtProfile, :app:expandReleaseArtProfileWildcards, :app:minifyReleaseWithR8, :app:convertShrunkResourcesToBinaryRelease, :app:compileReleaseArtProfile, :app:optimizeReleaseResources
+- APK release cuoi (app-release-unsigned.apk): 4.217.664 B (~4,02 MB; truoc R8 resource shrinking: 5.026.918 B -> giam -809.254 B / -16,1%)
+- res/: 744 tep (727.198 B) | resources.arsc: 926.660 B | classes.dex: 5.965.156 B
+- assets/dexopt/baseline.prof : 2.846 B (mac dinh thu vien) -> 3.090 B (+244 B quy tac hot-path cua ung dung)
+- assets/dexopt/baseline.profm: 398 B -> 437 B
 - META-INF/androidx.profileinstaller_profileinstaller.version: co mat (androidx.profileinstaller:1.4.1)
+- gradle/verification-metadata.xml: 553 thanh phan, 964 tep co ma bam SHA-256
 - zipalign -c -P 16 4 app-release-unsigned.apk: exit code 0 (DAT)
-- Native .so count: 0 (:app:mergeReleaseNativeLibs NO-SOURCE -> khong co thu vien native khong can chinh 16 KB)
+- Native .so count: 0 (:app:mergeReleaseNativeLibs NO-SOURCE -> 100% tuong thich trang nho 16 KB)
+- app/src/debug/res/xml/network_security_config.xml: base-config cleartextTrafficPermitted="false", chi mo domain-config cho 10.0.2.2 / localhost / 127.0.0.1
 - adb devices: 0 thiet bi dang ket noi (AVD Pixel_10_Pro_XL co san tren may; chua chay do wake lock / jank / CPU Profiler thuc dia)

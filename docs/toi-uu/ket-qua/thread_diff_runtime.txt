@@ -1,13 +1,19 @@
-Ket qua kiem chung toi uu luong nen Android, DiffUtil va Backend multi-worker (11/12/2026)
+Ket qua kiem chung toi uu luong nen Android, DiffUtil va Backend multi-worker tren nhanh main (12/12/2026)
 
-1. Android BackgroundThreadFactory & DiffUtil (BackgroundThreadingAndDiffTest): 3/3 PASSED
+1. Android BackgroundThreadFactory & DiffUtil (BackgroundThreadingAndDiffTest): 3/3 PASSED (tong 19/19 Android unit test PASSED)
    - BackgroundThreadFactory: tao thread daemon co ten (fb-ai-score-1, fb-geocoder-1) va dat Process.THREAD_PRIORITY_BACKGROUND (Linux nice +10)
    - DiffUtil benchmark (200 san, 1 san doi diem rating): notifyDataSetChanged rebind 200/200 item -> DiffUtil rebind dung 1/200 item (-99.5%)
-   - Nang cap 4 Adapter loai bo notifyDataSetChanged(): PitchAdapter (partial payload PAYLOAD_LOCATION), AdminPitchModerationAdapter (ListAdapter + DiffUtil), AdminUserAdapter (ListAdapter + DiffUtil + PAYLOAD_APPROVAL), CardTransactionAdapter (ListAdapter + DiffUtil)
+   - Loai bo sach notifyDataSetChanged() tren toan bo app/src/main/java (0 loi goi con lai):
+     * PitchAdapter (partial payload PAYLOAD_LOCATION)
+     * AdminUserAdapter (ListAdapter + DiffUtil + PAYLOAD_PROGRESS cho approval/statusChange/crud)
+     * BookingAdapter (partial payload PAYLOAD_TIME_OR_REVIEW)
+     * OwnerBookingAdapter (partial payload PAYLOAD_CASH_STATE)
+     * BookingActivity.ServiceSelectAdapter (ListAdapter + DiffUtil + PAYLOAD_SELECTION)
 
-2. Backend anyio threadpool limiter & Redis Token Bucket (test_runtime_and_distributed_limiter.py): 3/3 PASSED (0.074s)
+2. Backend anyio threadpool limiter & Redis Token Bucket (test_runtime_and_distributed_limiter.py): 4/4 PASSED (tong 38 backend tests: 34 PASSED, 4 skipped can emulator)
    - recommended_threadpool_tokens(): gioi han mac dinh min(32, max(8, cpu_count * 2)), cau hinh duoc qua BACKEND_THREADPOOL_TOKENS
    - configure_anyio_threadpool(): cap nhat truc tiep anyio.to_thread.current_default_thread_limiter().total_tokens trong lifespan
+   - rate_limit.py + main.py: 6 bo limiter thuc te (AUTH_BY_IP, PAYMENT_SESSION_BY_UID, REVIEW_BY_UID, CASH_CONFIRM_BY_UID, ADMIN_WRITE_BY_UID, WEBHOOK_BY_IP) tu dong noi sang Redis Lua qua configure_redis_limiters(from_env=True) khi dat REDIS_URL va du phong ve RAM khi khong co
    - DistributedTokenBucketLimiter (2 worker voi burst=5):
      * RAM rieng tung worker: lot 10/5 request (lech 2x)
      * Redis Lua nguyen tu dung chung: chan chinh xac 5/5 request (7 bi chan voi Retry-After > 0), hoi dung 1 token sau 6 giay

@@ -12,12 +12,14 @@ from api.reviews import router as reviews_router
 from api.cash import router as cash_router
 from api.admin_users import router as admin_users_router
 from services.payos_service import PaymentError, Settings as PayOSSettings, close_payos_clients
+from services.rate_limit import configure_redis_limiters
 from services.runtime_tuning import configure_anyio_threadpool
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_anyio_threadpool()
+    configure_redis_limiters(from_env=True)
     yield
     # Đóng httpx client dùng chung của PayOS khi server tắt.
     await close_payos_clients()

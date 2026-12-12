@@ -21,8 +21,14 @@ import os
 import threading
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from fastapi import HTTPException, Request
+
+from services.runtime_tuning import (
+    REDIS_TOKEN_BUCKET_LUA,
+    create_redis_client_from_env,
+)
 
 
 @dataclass
@@ -32,10 +38,15 @@ class _Bucket:
 
 
 class TokenBucketLimiter:
-    """Mỗi khóa có ``burst`` token, hồi ``per_minute`` token mỗi phút."""
+    """Mỗi khóa có ``burst`` token, hồi ``per_minute`` token mỗi phút.
+
+    Mặc định chạy trong RAM (chi phí ~1 µs). Khi gắn ``redis_client`` (ví dụ qua
+    biến môi trường ``REDIS_URL`` lúc chạy nhiều worker ``uvicorn --workers N``),
+    bộ đếm tự động dùng kịch bản Lua nguyên tử trên Redis để chia sẻ chung hạn mức.
+    """
 
     def __init__(self, name: str, per_minute: float, burst: int, max_keys: int = 50_000,
-                 clock=time.monotonic):
+                 clock=time.monotonic, redis_client: Any = None, wall_clock=time.time):
         if per_minute <= 0 or burst <= 0:
             raise ValueError("per_minute và burst phải dương")
         self.name = name
@@ -43,11 +54,36 @@ class TokenBucketLimiter:
         self.burst = float(burst)
         self.max_keys = max_keys
         self._clock = clock
+        self._wall_clock = wall_clock
+        self._redis = redis_client
         self._buckets: dict[str, _Bucket] = {}
         self._lock = threading.Lock()  # dependency đồng bộ chạy trong threadpool
 
+    @property
+    def backend_mode(self) -> str:
+        return "redis" if self._redis is not None else "memory"
+
+    def set_redis_client(self, redis_client: Any) -> None:
+        with self._lock:
+            self._redis = redis_client
+
     def hit(self, key: str) -> float:
         """Tiêu 1 token. Trả về 0 nếu được phép, ngược lại số giây cần chờ."""
+        if self._redis is not None:
+            redis_key = f"rl:{self.name}:{key}"
+            ttl_ms = max(1000, int(math.ceil((self.burst / self.rate) * 1000 * 2)))
+            now_wall = float(self._wall_clock())
+            raw = self._redis.eval(
+                REDIS_TOKEN_BUCKET_LUA,
+                1,
+                redis_key,
+                str(self.burst),
+                str(self.rate),
+                f"{now_wall:.6f}",
+                str(ttl_ms),
+            )
+            return float(raw)
+
         now = self._clock()
         with self._lock:
             bucket = self._buckets.get(key)
@@ -108,6 +144,14 @@ WEBHOOK_BY_IP = TokenBucketLimiter("webhook-ip", per_minute=300, burst=100)
 
 ALL_LIMITERS = (AUTH_BY_IP, PAYMENT_SESSION_BY_UID, REVIEW_BY_UID,
                 CASH_CONFIRM_BY_UID, ADMIN_WRITE_BY_UID, WEBHOOK_BY_IP)
+
+
+def configure_redis_limiters(redis_client: Any = None, *, from_env: bool = False) -> str:
+    """Gắn Redis dùng chung cho cả 6 bộ limiter (hoặc lùi về RAM khi ``None``)."""
+    client = create_redis_client_from_env() if from_env else redis_client
+    for limiter in ALL_LIMITERS:
+        limiter.set_redis_client(client)
+    return "redis" if client is not None else "memory"
 
 
 def auth_ip_guard(request: Request) -> None:

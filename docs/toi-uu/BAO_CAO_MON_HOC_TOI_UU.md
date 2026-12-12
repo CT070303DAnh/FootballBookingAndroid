@@ -389,7 +389,7 @@ Trên cấu hình bản phát hành (`app/build.gradle.kts`) với Android Gradl
 
 Khi ứng dụng Android giao tiếp nhiều lần với dịch vụ thời tiết và máy chủ thanh toán, mỗi lần thiết lập lại kết nối mạng mới đều phải tốn chi phí bắt tay TCP và bắt tay TLS. Thư viện mạng OkHttp hỗ trợ sẵn cơ chế hồ kết nối (`ConnectionPool`) và giữ kết nối sống (HTTP Keep-Alive), nhưng chỉ phát huy đầy đủ khi các dịch vụ mạng cùng kế thừa từ một thực thể nền thay vì tạo nhiều `OkHttpClient` độc lập.
 
-Khi rà soát lớp `RetrofitClient.java`, nhóm em phát hiện dù thiết kế dự kiến dùng chung một kết nối, mã nguồn thực tế lại khởi tạo **hai `OkHttpClient` hoàn toàn riêng biệt** cho API thời tiết và API thanh toán — làm nhân đôi số hồ kết nối và bộ điều phối luồng nền (`Dispatcher`). Nhóm em tái cấu trúc bằng cách tạo duy nhất một client nền có `ConnectionPool` tường minh (giữ tối đa 5 kết nối nhàn rỗi trong 5 phút), sau đó dùng phương thức `newBuilder()` để phái sinh hai cấu hình riêng cho thời tiết và thanh toán. Cách làm này vừa **chia sẻ đúng một `ConnectionPool` và một `Dispatcher`** toàn ứng dụng, vừa giữ trọn chính sách bảo mật riêng cho luồng thanh toán (tắt tự động chuyển hướng `followRedirects(false)` để chống lộ thẻ xác thực và không gắn bộ ghi log mạng).
+Khi rà soát lớp `RetrofitClient.java`, nhóm em phát hiện dù thiết kế dự kiến dùng chung một kết nối, mã nguồn thực tế lại khởi tạo **hai `OkHttpClient` hoàn toàn riêng biệt** (một client cho API thời tiết, đánh giá, quản trị người dùng và một client riêng cho API thanh toán) — làm nhân đôi số hồ kết nối và bộ điều phối luồng nền (`Dispatcher`). Nhóm em tái cấu trúc bằng cách tạo duy nhất một client nền có `ConnectionPool` tường minh (giữ tối đa 5 kết nối nhàn rỗi trong 5 phút), sau đó dùng phương thức `newBuilder()` để phái sinh cấu hình dùng chung cho cả **4 dịch vụ API** (`WeatherApiService`, `PaymentApi`, `ReviewApi`, `AdminUserApi`). Cách làm này vừa **chia sẻ đúng một `ConnectionPool` và một `Dispatcher`** toàn ứng dụng, vừa giữ trọn chính sách bảo mật riêng cho luồng thanh toán (tắt tự động chuyển hướng `followRedirects(false)` để chống lộ thẻ xác thực và không gắn bộ ghi log mạng).
 
 Đoạn mã tiêu biểu trong `app/src/main/java/com/example/footballbooking/data/remote/RetrofitClient.java`:
 
@@ -420,7 +420,7 @@ Bên cạnh các tối ưu thuật toán và mạng, nhóm em rà soát trực t
    Trước đây, luồng nền chấm điểm gợi ý sân và luồng tra cứu địa chỉ bản đồ chạy ở mức ưu tiên mặc định (`nice = 0`), ngang hàng với luồng giao diện. Nhóm em tạo lớp `BackgroundThreadFactory.java` tự động đặt tên luồng và hạ mức ưu tiên xuống `Process.THREAD_PRIORITY_BACKGROUND` (tương ứng mức `nice = +10` trên bộ lập lịch nhân Linux), áp dụng cho cả bộ thực thi chấm điểm AI và tra cứu địa chỉ. Nhờ đó, khi người dùng đang cuộn danh sách, nhân hệ điều hành luôn ưu tiên CPU cho luồng vẽ giao diện. Về việc **không chia song song thuật toán AI ra nhiều nhân CPU trên Android**: sau khi tối ưu Top-K, việc chấm điểm 200 sân trên một luồng chỉ tốn 75,8 µs (≈ 0,076 ms) — nhỏ hơn rất nhiều so với chi phí chia tác vụ và đồng bộ nhiều luồng, nên chạy tuần tự trên 1 luồng nền ưu tiên thấp là lựa chọn tối ưu nhất.
 
 2. **Loại bỏ hoàn toàn `notifyDataSetChanged()` bằng `ListAdapter` + `DiffUtil` và cập nhật cục bộ:**  
-   Ở bản cũ, 4 danh sách (`PitchAdapter`, `AdminPitchModerationAdapter`, `AdminUserAdapter`, `CardTransactionAdapter`) gọi `notifyDataSetChanged()`, buộc luồng chính vẽ lại toàn bộ các dòng ngay cả khi chỉ đổi tọa độ GPS hoặc một dòng duy nhất. Nhóm em nâng cấp 3 adapter quản trị/giao dịch sang `ListAdapter` dùng `DiffUtil` (tính toán sai khác trên luồng nền và chỉ cập nhật đúng dòng thay đổi), đồng thời thay `notifyDataSetChanged()` khi đổi vị trí GPS trong `PitchAdapter` và trạng thái duyệt trong `AdminUserAdapter` bằng cơ chế truyền payload cục bộ — chỉ cập nhật lại ô hiển thị khoảng cách hoặc nút duyệt mà không tải lại ảnh sân.
+   Ở bản cũ, 5 danh sách (`PitchAdapter`, `AdminUserAdapter`, `BookingAdapter`, `OwnerBookingAdapter`, và `ServiceSelectAdapter` trong `BookingActivity`) vẫn gọi `notifyDataSetChanged()`, buộc luồng chính vẽ lại toàn bộ các dòng ngay cả khi chỉ đổi tọa độ GPS, trạng thái đánh giá/nút theo thời gian, hoặc cờ đang xử lý thao tác quản trị. Nhóm em nâng cấp `AdminUserAdapter` và `ServiceSelectAdapter` sang `ListAdapter` dùng `DiffUtil` (tính toán sai khác trên luồng nền), đồng thời thay toàn bộ các lời gọi `notifyDataSetChanged()` bằng cơ chế truyền payload cục bộ (`PAYLOAD_LOCATION` trong `PitchAdapter`, `PAYLOAD_PROGRESS` cho cả ba trạng thái duyệt/khóa/CRUD trong `AdminUserAdapter`, `PAYLOAD_TIME_OR_REVIEW` trong `BookingAdapter`, `PAYLOAD_CASH_STATE` trong `OwnerBookingAdapter`, và `PAYLOAD_SELECTION` trong `ServiceSelectAdapter`) — đưa số lời gọi `notifyDataSetChanged()` trên toàn bộ mã nguồn ứng dụng (`app/src/main/java`) về **0**.
 
 3. **Biên dịch sẵn đường chạy nóng với Baseline Profiles và kiểm chứng trang nhớ 16 KB:**  
    Nhóm em bổ sung thư viện `androidx.profileinstaller:1.4.1` cùng tệp quy tắc `app/src/main/baseline-prof.txt` bao phủ các đường chạy nóng lúc khởi động và hiển thị danh sách (màn hình chào, đăng nhập, Trang chủ, Gợi ý AI, bộ chấm điểm, kho dữ liệu và adapter), giúp trình biên dịch ART biên dịch trước sang mã máy (AOT) thay vì phải biên dịch JIT lúc người dùng mới mở ứng dụng. Đồng thời, gói APK phát hành được kiểm chứng căn chỉnh 16 KB bằng công cụ `zipalign -c -P 16` để đáp ứng yêu cầu quản lý bộ nhớ ảo trang 16 KB trên Android 15/16.
@@ -488,7 +488,7 @@ Sau khi chuyển các thao tác đồng bộ sang nhóm luồng nền, phần ch
 1. **Đánh giá Python 3.14 Free-Threading (tắt GIL theo PEP 703):** Xây dựng phép đo trực tiếp trên mã xác minh thật của thư viện PayOS ở cả kịch bản thuần CPU và hỗn hợp I/O (kết quả ở mục 3.3.2). Do thư viện `grpcio` của Firebase Admin SDK chưa hỗ trợ đầy đủ chế độ không GIL, phương án này đóng vai trò định lượng tiềm năng tăng tốc khi hệ sinh thái hoàn thiện.
 2. **Giải pháp đa nhân thực tế cho môi trường sản xuất (`backend/services/runtime_tuning.py` và `backend/main.py`):**
    - **Tinh chỉnh giới hạn nhóm luồng nền (`anyio` threadpool limiter):** Khi máy chủ khởi động trong `lifespan`, hệ thống chủ động thiết lập số luồng nền theo công thức `min(32, max(8, 2 × số_CPU))` (hoặc nhận giá trị tường minh từ biến môi trường `BACKEND_THREADPOOL_TOKENS`) thay vì để mặc định cố định 40 luồng, giúp tránh bùng nổ chuyển ngữ cảnh khi chạy nhiều tiến trình trên cùng máy chủ.
-   - **Chạy nhiều tiến trình worker kết hợp giới hạn tần suất phân tán trên Redis:** Để khai thác trọn vẹn nhiều nhân CPU ngay trên Python 3.13, máy chủ chạy ở chế độ đa tiến trình (`uvicorn main:app --workers N --proxy-headers`). Vì bộ đếm Token Bucket trong RAM bị tách rời giữa các tiến trình (với $N$ worker, giới hạn burst sẽ bị nới lỏng thành $N \times B$), nhóm em bổ sung lớp `DistributedTokenBucketLimiter` sử dụng một đoạn kịch bản Lua chạy nguyên tử trên Redis để mọi worker dùng chung duy nhất một bộ đếm (tự động dự phòng về bộ nhớ cục bộ khi không cấu hình `REDIS_URL`).
+   - **Chạy nhiều tiến trình worker kết hợp giới hạn tần suất phân tán trên Redis:** Để khai thác trọn vẹn nhiều nhân CPU ngay trên Python 3.13, máy chủ chạy ở chế độ đa tiến trình (`uvicorn main:app --workers N --proxy-headers`). Vì bộ đếm Token Bucket trong RAM bị tách rời giữa các tiến trình (với $N$ worker, giới hạn burst sẽ bị nới lỏng thành $N \times B$), nhóm em bổ sung kịch bản Lua chạy nguyên tử trên Redis trong `runtime_tuning.py` và **nối trực tiếp vào toàn bộ 6 bộ giới hạn thực tế** trong `backend/services/rate_limit.py` (kích hoạt tự động qua `configure_redis_limiters(from_env=True)` trong `lifespan` của `backend/main.py` khi cấu hình `REDIS_URL`, và tự dự phòng về bộ nhớ RAM cục bộ khi không đặt `REDIS_URL`).
 
 Đoạn mã tiêu biểu cấu hình nhóm luồng `anyio` và lớp điều phối Redis Token Bucket trong `backend/services/runtime_tuning.py`:
 
@@ -568,14 +568,14 @@ Các bản sửa bảo mật nền tảng đã tích hợp đầy đủ trong d�
 
 ### 2.3.3 Cấu hình bảo mật mạng Android 16
 
-Đối với bản phát hành chính thức (`app/src/main/res/xml/network_security_config.xml` và `app/build.gradle.kts`), kịch bản xây dựng Android tự động kiểm tra bắt buộc mọi địa chỉ máy chủ phụ trợ và thanh toán đều phải dùng giao thức `https://`. Đồng thời, tệp cấu hình an toàn mạng thiết lập ba lớp bảo vệ đường truyền: cấm hoàn toàn lưu lượng HTTP không mã hóa, bật kiểm tra **Minh bạch chứng chỉ (Certificate Transparency)** để chặn chứng chỉ giả mạo/cấp nhầm trên Android 16+, và bật **Mã hóa tên miền (Encrypted Client Hello – ECH)** để ẩn tên miền đích khi chạy trên Android 17+ với máy chủ hỗ trợ. Riêng bản phát triển tách sang `app/src/debug/res/xml/` để chỉ cho phép HTTP cục bộ tới địa chỉ máy giả lập `10.0.2.2`.
+Đối với bản phát hành chính thức (`app/src/main/res/xml/network_security_config.xml` và `app/build.gradle.kts`), kịch bản xây dựng Android tự động kiểm tra bắt buộc mọi địa chỉ máy chủ phụ trợ và thanh toán đều phải dùng giao thức `https://`. Đồng thời, tệp cấu hình an toàn mạng thiết lập ba lớp bảo vệ đường truyền: cấm hoàn toàn lưu lượng HTTP không mã hóa, bật kiểm tra **Minh bạch chứng chỉ (Certificate Transparency)** để chặn chứng chỉ giả mạo/cấp nhầm trên Android 16+, và bật **Mã hóa tên miền (Encrypted Client Hello – ECH)** để ẩn tên miền đích khi chạy trên Android 17+ với máy chủ hỗ trợ. Riêng bản phát triển tách sang `app/src/debug/res/xml/network_security_config.xml`, vẫn đặt `cleartextTrafficPermitted="false"` ở `base-config` và chỉ mở ngoại lệ `<domain-config cleartextTrafficPermitted="true">` cho ba địa chỉ cục bộ `10.0.2.2`, `localhost` và `127.0.0.1`.
 
 ### 2.3.4 Bảo vệ chuỗi cung ứng phần mềm
 
 Trước khi tối ưu, máy chủ Python chỉ khai báo 8 thư viện trực tiếp theo khoảng phiên bản mà không ghim phiên bản cụ thể hay mã băm toàn vẹn, chưa có danh mục thành phần phần mềm SBOM, và cấu hình kho tải của Android cho phép kho bên thứ ba JitPack phân giải không giới hạn mọi thư viện. Nhóm em triển khai phòng vệ bốn lớp theo chuẩn **OWASP Top 10:2025 – A03**:
 - **Khóa phiên bản và mã băm phía máy chủ Python:** Tạo tệp khóa truyền thống (`requirements.lock`, cài đặt bắt buộc đối chiếu mã băm) và tệp khóa theo chuẩn mới **PEP 751** (`pylock.toml`), cố định toàn bộ 52 gói trực tiếp và gián tiếp kèm mã băm SHA-256 cho mọi tệp phân phối.
 - **Xác minh nguồn gốc đóng gói PEP 740:** Xây dựng công cụ kiểm tra tự động tải chứng thực từ PyPI và xác minh chữ ký số **Sigstore** khớp đúng với mã băm SHA-256 đã khóa, bảo đảm gói do đúng quy trình xây dựng của tác giả gốc phát hành.
-- **Kiểm định toàn vẹn và cô lập kho phía Android Gradle:** Kích hoạt tệp kiểm định phụ thuộc (`gradle/verification-metadata.xml`) lưu mã băm SHA-256 cho 552 thành phần (962 tệp), đồng thời giới hạn kho JitPack trong cấu hình dự án chỉ được phép cung cấp duy nhất thư viện vẽ biểu đồ đang sử dụng (`MPAndroidChart`).
+- **Kiểm định toàn vẹn và cô lập kho phía Android Gradle:** Kích hoạt tệp kiểm định phụ thuộc (`gradle/verification-metadata.xml`) lưu mã băm SHA-256 cho 553 thành phần (964 tệp, bao gồm cả `androidx.profileinstaller:profileinstaller:1.4.1`), đồng thời giới hạn kho JitPack trong cấu hình dự án chỉ được phép cung cấp duy nhất thư viện vẽ biểu đồ đang sử dụng (`MPAndroidChart`).
 - **Danh mục thành phần phần mềm SBOM:** Xuất tệp kiểm kê thành phần theo chuẩn CycloneDX 1.6 (`backend.cdx.json`) và tự động hóa kiểm tra tình trạng chuỗi cung ứng.
 
 ### 2.3.5 Khảo sát chuyển dịch sang mật mã hậu lượng tử (PQC)
@@ -587,7 +587,7 @@ Trước khi tối ưu, máy chủ Python chỉ khai báo 8 thư viện trực t
 
 Để tránh việc xử lý các lỗ hổng một cách rời rạc và đảm bảo không bỏ sót bề mặt tấn công trên ứng dụng di động, nhóm em áp dụng khung tiêu chuẩn **OWASP Mobile Application Security Verification Standard (MASVS v2)** để đối chiếu toàn bộ thiết kế phòng vệ theo tám nhóm kiểm soát:
 - **Lưu trữ (`MASVS-STORAGE`) & Quyền riêng tư (`MASVS-PRIVACY`):** Tắt sao lưu tự động ứng dụng, không lưu khóa bí mật vào mã nguồn hay tệp APK, tắt nhật ký HTTP ở bản phát hành (và tách hẳn khỏi luồng thanh toán), chỉ giữ tọa độ GPS trong bộ nhớ tạm và khai báo tối thiểu các quyền hệ thống cần thiết.
-- **Mạng (`MASVS-NETWORK`) & Nền tảng (`MASVS-PLATFORM`):** Bắt buộc HTTPS kèm Certificate Transparency và ECH ở bản release, tắt chuyển hướng tự động cho luồng thanh toán, đồng thời đóng thuộc tính xuất khẩu (`android:exported="false"`) cho toàn bộ 9 màn hình nội bộ và dịch vụ nền; riêng màn hình nhận liên kết thanh toán (`PaymentActivity`) chỉ dùng để điều hướng giao diện, tuyệt đối không tin liên kết sâu để chốt trạng thái đã thanh toán.
+- **Mạng (`MASVS-NETWORK`) & Nền tảng (`MASVS-PLATFORM`):** Bắt buộc HTTPS kèm Certificate Transparency và ECH ở bản release, tắt chuyển hướng tự động cho luồng thanh toán, đồng thời đóng thuộc tính xuất khẩu (`android:exported="false"`) cho toàn bộ 8 màn hình (Activity) nội bộ và 1 dịch vụ nền (`MyFirebaseMessagingService`, tổng 9 thành phần); riêng màn hình nhận liên kết thanh toán (`PaymentActivity`) chỉ dùng để điều hướng giao diện, tuyệt đối không tin liên kết sâu để chốt trạng thái đã thanh toán.
 - **Xác thực (`MASVS-AUTH`), Mật mã (`MASVS-CRYPTO`), Chất lượng mã (`MASVS-CODE`) & Chống giả mạo (`MASVS-RESILIENCE`):** Kiểm tra thẻ thu hồi ở máy chủ, giới hạn tần suất hai tầng, phân quyền Firestore/Storage chặt theo vai trò, xác minh chữ ký HMAC-SHA256 cho webhook PayOS, khóa toàn vẹn chuỗi cung ứng thư viện và thu gọn/làm rối mã nguồn bằng R8. Bảng đối chiếu chi tiết từng tiêu chí và các khoảng trống còn lại được đánh giá ở mục 3.5.7.
 
 ## 2.4 Tổng kết chương 2
@@ -616,7 +616,7 @@ Chương 2 đã trình bày thiết kế giải pháp và các đoạn mã minh 
 | Bảo vệ API | Mọi API có xác thực | Không giới hạn tần suất; mỗi yêu cầu rác tốn một lượt gọi mạng tới Firebase Auth | Hạn mức (quota), khả dụng |
 | Kiểm soát hiển thị | Danh sách sân | Khách hàng đọc được cả sân chờ duyệt hoặc bị từ chối | Bảo mật dữ liệu, lượt đọc thừa |
 | Kết nối mạng Android | Giao tiếp HTTP (OkHttp) | Khởi tạo 2 `OkHttpClient` riêng lẻ cho thời tiết và thanh toán, nhân đôi hồ kết nối và luồng nền | Bắt tay TCP/TLS, luồng nền |
-| Luồng nền, danh sách & ART | UI/RenderThread, RecyclerView, khởi động | Luồng nền chạy mức ưu tiên mặc định (`nice = 0`); 4 adapter gọi `notifyDataSetChanged()` vẽ lại toàn bộ danh sách; chưa có Baseline Profile và chưa kiểm chứng trang nhớ 16 KB | CPU lập lịch, giật khung hình, thời gian khởi động |
+| Luồng nền, danh sách & ART | UI/RenderThread, RecyclerView, khởi động | Luồng nền chạy mức ưu tiên mặc định (`nice = 0`); 5 adapter gọi `notifyDataSetChanged()` vẽ lại toàn bộ danh sách; chưa có Baseline Profile và chưa kiểm chứng trang nhớ 16 KB | CPU lập lịch, giật khung hình, thời gian khởi động |
 
 ### 3.1.2 Môi trường và dữ liệu kiểm thử
 
@@ -637,7 +637,7 @@ Bộ dữ liệu kiểm thử được thiết kế cố định cho từng bài
 - **Cloud Firestore:** Dữ liệu giả lập tất định ở ba quy mô 50, 150 và 300 sân với phân bố: 5% sân đóng, 5% sân bảo trì, 15% sân chưa duyệt hoặc bị từ chối, 10% sân có lịch khung giờ riêng và 1/3 số sân có lịch đã đặt trong ngày tìm kiếm.
 - **Vòng đời bộ nhớ đệm & Listener:** Kịch bản mở màn AI 10 lần cách nhau 1 phút (trong hạn cache 10 phút), kịch bản di chuyển từ TP.HCM ra Hà Nội, và phiên sử dụng 6 bước liên tiếp.
 - **Backend PayOS & Rate Limit:** 20 yêu cầu tạo phiên đồng thời (độ trễ I/O giả lập cố định: giao dịch Firestore 60 ms, cập nhật 20 ms, gọi PayOS 120 ms); 300 token rác từ 1 IP, 100 yêu cầu spam từ 1 tài khoản và 6 yêu cầu người dùng bình thường (giả lập xác minh token 80 ms, giao dịch Firestore 60 ms).
-- **Free-Threading & Chuỗi cung ứng:** 4.000 webhook PayOS có chữ ký HMAC-SHA256 thật cho tải CPU-bound và 400 webhook kèm 20 ms chờ cho tải I/O-bound; toàn bộ 52 gói Python của Backend và 552 thành phần (962 tệp) của Android Gradle.
+- **Free-Threading & Chuỗi cung ứng:** 4.000 webhook PayOS có chữ ký HMAC-SHA256 thật cho tải CPU-bound và 400 webhook kèm 20 ms chờ cho tải I/O-bound; toàn bộ 52 gói Python của Backend và 553 thành phần (964 tệp) của Android Gradle.
 
 ### 3.1.3 Phương pháp đo trước – sau và kiểm chứng đúng đắn
 
@@ -691,7 +691,7 @@ function canReadPitchDocument() {
 }
 ```
 
-Vì Firestore Rules kiểm tra trực tiếp câu truy vấn chứ không tự lọc hộ, ứng dụng và rules phải triển khai đồng bộ theo đúng thứ tự an toàn: **chạy kịch bản bổ sung trường cho sân cũ (`backfill_pitch_discovery.py`, mặc định chạy thử và chỉ ghi khi truyền `--apply`) → phát hành ứng dụng mới → cập nhật rules**. Bài kiểm thử `"only approved available pitches are discoverable by customers"` cùng toàn bộ **70/70 bài kiểm thử Security Rules** chạy trên emulator đều đạt, giảm số sân chưa duyệt bị lộ từ **40 xuống 0**.
+Vì Firestore Rules kiểm tra trực tiếp câu truy vấn chứ không tự lọc hộ, ứng dụng và rules phải triển khai đồng bộ theo đúng thứ tự an toàn: **chạy kịch bản bổ sung trường cho sân cũ (`backfill_pitch_discovery.py`, mặc định chạy thử và chỉ ghi khi truyền `--apply`) → phát hành ứng dụng mới → cập nhật rules**. Bài kiểm thử `"only approved available pitches are discoverable by customers"` cùng toàn bộ bộ kiểm thử Security Rules chạy trên emulator (**51/51 bài `test()`** hiện có trong 3 tệp `*.rules.test.mjs` trên nhánh `main`; trước khi hợp nhất bỏ các bài kiểm tra VNPay cũ từng đạt 70/70) đều đạt, giảm số sân chưa duyệt bị lộ từ **40 xuống 0**.
 
 ### 3.2.3 Bộ nhớ đệm thời tiết và quản lý vòng đời Listener Firestore
 
@@ -726,7 +726,7 @@ Bản gốc không tích lũy số listener (luôn tối đa 1 do dùng singleto
 
 ### 3.2.4 Tối ưu bắt tay TCP/TLS phía Android với OkHttp ConnectionPool
 
-Nhóm em xây dựng bộ kiểm thử tự động `OkHttpConnectionPoolTest` chạy trên JVM để xác minh hai nội dung: (1) hai client thời tiết và thanh toán trong `RetrofitClient` dùng chung đúng một thực thể `ConnectionPool` và một `Dispatcher` (đồng thời giữ `followRedirects(false)` và không gắn `HttpLoggingInterceptor` lên luồng thanh toán); và (2) đo đối chứng số lần bắt tay TCP cùng tổng thời gian xử lý 20 yêu cầu liên tiếp tới một máy chủ HTTP/1.1 Keep-Alive chạy cục bộ (`127.0.0.1`), lấy trung vị qua 11 vòng đo sau 3 vòng làm nóng JIT (Bảng 3.7).
+Nhóm em xây dựng bộ kiểm thử tự động `OkHttpConnectionPoolTest` chạy trên JVM để xác minh hai nội dung: (1) toàn bộ 4 dịch vụ mạng trong `RetrofitClient` (`WeatherApiService`, `PaymentApi`, `ReviewApi`, `AdminUserApi`) đều dùng chung đúng một thực thể `ConnectionPool` và một `Dispatcher` thông qua `sharedBaseClient.newBuilder()` (đồng thời giữ `followRedirects(false)` và không gắn `HttpLoggingInterceptor` lên luồng thanh toán); và (2) đo đối chứng số lần bắt tay TCP cùng tổng thời gian xử lý 20 yêu cầu liên tiếp tới một máy chủ HTTP/1.1 Keep-Alive chạy cục bộ (`127.0.0.1`), lấy trung vị qua 11 vòng đo sau 3 vòng làm nóng JIT (Bảng 3.7).
 
 **Bảng 3.7.** Kết quả kiểm chứng và đo đối chứng OkHttp ConnectionPool (20 yêu cầu liên tiếp)
 
@@ -749,8 +749,8 @@ Nhóm em kiểm chứng bốn hạng mục tối ưu tầng luồng, giao diện
 |---|---|---|---|
 | Độ ưu tiên luồng nền (`scoreExecutor`, `geocoderExecutor`) | Mặc định (`nice = 0`, tên chung) | `BackgroundThreadFactory` (`THREAD_PRIORITY_BACKGROUND`, `nice = +10`, daemon có tên) | **Đạt** (nhường CPU cho UI/RenderThread) |
 | Số lần rebind khi đổi 1/200 sân (`BackgroundThreadingAndDiffTest`) | 200 / 200 phần tử (`notifyDataSetChanged()`) | **1 / 200 phần tử** (`DiffUtil`) | **−99,5%** lượt gắn lại view |
-| Adapter loại bỏ `notifyDataSetChanged()` | 4 adapter dùng `notifyDataSetChanged()` | `PitchAdapter` (payload), `AdminPitchModerationAdapter`, `AdminUserAdapter` (payload), `CardTransactionAdapter` | **0** lời gọi `notifyDataSetChanged()` (`3/3` test đạt) |
-| Baseline Profile trong APK release (`assets/dexopt/baseline.prof`) | 2.846 B *(chỉ mặc định thư viện)* | **3.138 B (+292 B)** + `baseline.profm` (428 B) + `profileinstaller:1.4.1` | Biên dịch thành công (`compileReleaseArtProfile`) |
+| Adapter loại bỏ `notifyDataSetChanged()` | 5 adapter dùng `notifyDataSetChanged()` | `PitchAdapter`, `AdminUserAdapter`, `BookingAdapter`, `OwnerBookingAdapter`, `ServiceSelectAdapter` (`BookingActivity`) | **0** lời gọi `notifyDataSetChanged()` trên toàn `app/src/main/java` (`3/3` test đạt) |
+| Baseline Profile trong APK release (`assets/dexopt/baseline.prof`) | 2.846 B *(chỉ mặc định thư viện)* | **3.090 B (+244 B)** + `baseline.profm` (437 B) + `profileinstaller:1.4.1` (APK cuối: 4.217.664 B) | Biên dịch thành công trên `main` (`compileReleaseArtProfile`) |
 | Tương thích trang nhớ 16 KB (`zipalign -c -P 16 4`) | Chưa kiểm chứng | `exit code = 0` (**Đạt**); số thư viện native `.so` = **0** | **100% tương thích** trang nhớ 16 KB (Android 15/16) |
 
 **Ghi chú về phép đo tầng thiết bị thật:** Khi kiểm tra qua công cụ `adb devices` tại thời điểm thực nghiệm, máy chưa có thiết bị vật lý hoặc trình giả lập nào đang khởi động (`0` thiết bị kết nối, dù máy ảo `Pixel_10_Pro_XL` đã cài sẵn trên đĩa). Vì vậy, nhóm em chưa chạy thu thập số liệu thực địa cho hai kịch bản `tests/perf/check_wakelocks.py`, `tests/perf/measure_jank.py` và Android Studio CPU Profiler, và không nội suy các chỉ số phần cứng này trong báo cáo (xem thêm Phụ lục D).
@@ -802,7 +802,7 @@ Do thư viện `grpcio` của Firebase Admin SDK chưa hỗ trợ đầy đủ P
 |---|---|---|---|
 | Tinh chỉnh giới hạn luồng nền `anyio` trong `lifespan` | Mặc định cố định 40 luồng | Cấu hình theo `min(32, max(8, 2 × CPU))` hoặc `BACKEND_THREADPOOL_TOKENS`, cập nhật đúng `total_tokens` | **Đạt** (kiểm soát chuyển ngữ cảnh khi chạy đa worker) |
 | 12 request luân phiên qua 2 worker (cấu hình burst = 5, 10 req/phút) | Lọt **10 / 5** yêu cầu *(vượt ngưỡng gấp 2×)* | Cho qua đúng **5 / 5** yêu cầu, chặn chính xác 7 yêu cầu kèm `Retry-After > 0` | **Khắc phục triệt để** lỗi nhân đôi burst trên đa worker |
-| Tốc độ hồi thẻ sau 6 giây trên Redis Lua | — | Hồi đúng **1 thẻ**, cho qua 1 yêu cầu rồi chặn lại ngay | **3/3 bài kiểm thử đạt** (0,074 giây) |
+| Tốc độ hồi thẻ sau 6 giây và tích hợp 6 bộ limiter thật (`rate_limit.py`) | — | Hồi đúng **1 thẻ** sau 6 giây; cả 6 bộ limiter thực tế (`AUTH_BY_IP`, `PAYMENT_SESSION_BY_UID`, …) tự động nối sang Redis Lua qua `configure_redis_limiters()` và trả `HTTP 429` đúng ngưỡng, lùi về RAM khi không đặt `REDIS_URL` | **4/4 bài kiểm thử đạt** |
 
 ## 3.4 Kết quả kiểm thử giới hạn tần suất và các tối ưu bổ sung
 
@@ -844,7 +844,7 @@ Bên cạnh các kỹ thuật tối ưu kinh điển ở mục 3.2–3.4, nhóm 
 
 | Mục | Kỹ thuật chuẩn mới | Thời điểm ra đời | Phân loại | Kết quả Trước → Sau |
 |---|---|---|---|---|
-| 3.5.1 | Khóa phiên bản kèm SHA-256, Gradle verification & SBOM theo OWASP Top 10:2025 A03 | 11/2025 (RC), 01/2026 | Bảo mật | Gói có hash: `0 → 52/52` (Python), `0 → 552` thành phần (Gradle) |
+| 3.5.1 | Khóa phiên bản kèm SHA-256, Gradle verification & SBOM theo OWASP Top 10:2025 A03 | 11/2025 (RC), 01/2026 | Bảo mật | Gói có hash: `0 → 52/52` (Python), `0 → 553` thành phần (Gradle) |
 | 3.5.2 | Tệp khóa chuẩn `pylock.toml` theo PEP 751 | Chấp thuận 31/03/2025 | Bảo mật | Định dạng riêng của pip → chuẩn chính thức, `52/52` gói (675 hash) |
 | 3.5.3 | Xác minh nguồn gốc thư viện theo PEP 740 (Sigstore) | PyPI hỗ trợ 14/11/2024 | Bảo mật | Gói xác minh chữ ký nguồn gốc: `0 → 29/52` (0 lỗi) |
 | 3.5.4 | Thu gọn tài nguyên kiểu mới của R8 (*Optimized Resource Shrinking*) | AGP 8.12 (2025), mặc định từ AGP 9.0 | Hiệu năng | APK release: `5,03 MB → 4,22 MB` (**−16,1%**) |
@@ -854,19 +854,19 @@ Bên cạnh các kỹ thuật tối ưu kinh điển ở mục 3.2–3.4, nhóm 
 
 **Nguy cơ thực tế trước khi sửa:** Dự án tồn tại ba lỗ hổng chuỗi cung ứng điển hình: (1) `backend/requirements.txt` chỉ khai báo khoảng phiên bản (như `fastapi>=0.115,<1`) nên lần cài sau có thể kéo phiên bản bị chèn mã độc chạy trên máy chủ chứa khóa PayOS và Firebase Admin; (2) kho JitPack không bị giới hạn phạm vi nên có thể trả lời cho mọi gói thuộc nhóm `com.github.*` — bao gồm cả thư viện ảnh Glide (`com.github.bumptech.glide`); và (3) hệ thống xây dựng Gradle không kiểm tra mã băm của các tệp tải về.
 
-**Triển khai và kiểm chứng:** Nhóm em sinh `backend/requirements.lock` bằng `uv pip compile --generate-hashes --universal` (cài bằng `pip install --require-hashes -r requirements.lock`), tạo `gradle/verification-metadata.xml` lưu mã băm SHA-256 của 962 tệp thuộc 552 thành phần (miễn các tệp `-sources.jar` và `-javadoc.jar` do IDE tự tải), cô lập kho JitPack chỉ cho phép đúng `com.github.PhilJay:MPAndroidChart`, và xuất danh mục thành phần SBOM CycloneDX 1.6 (`backend/sbom/backend.cdx.json`, 52 thành phần).
+**Triển khai và kiểm chứng:** Nhóm em sinh `backend/requirements.lock` bằng `uv pip compile --generate-hashes --universal` (cài bằng `pip install --require-hashes -r requirements.lock`), tạo `gradle/verification-metadata.xml` lưu mã băm SHA-256 của 964 tệp thuộc 553 thành phần (đã cập nhật thêm `androidx.profileinstaller:profileinstaller:1.4.1`, miễn các tệp `-sources.jar` và `-javadoc.jar` do IDE tự tải), cô lập kho JitPack chỉ cho phép đúng `com.github.PhilJay:MPAndroidChart`, và xuất danh mục thành phần SBOM CycloneDX 1.6 (`backend/sbom/backend.cdx.json`, 52 thành phần).
 
 **Bảng 3.15.** Mức độ bảo vệ chuỗi cung ứng phần mềm trước và sau khi áp dụng (OWASP A03:2025)
 
 | Chỉ số kiểm tra (`tools/check_supply_chain.py`) | Trước | Sau |
 |---|---|---|
 | Gói Python khóa phiên bản kèm SHA-256 | 0 / 52 | **52 / 52** |
-| Thành phần Android Gradle có SHA-256 | 0 | **552 thành phần (962 tệp)** |
+| Thành phần Android Gradle có SHA-256 | 0 | **553 thành phần (964 tệp)** |
 | Giới hạn phạm vi kho JitPack đúng module | Không | **Có** (chỉ `MPAndroidChart`) |
 | Danh mục SBOM CycloneDX 1.6 | Không | **Có (52 thành phần)** |
 | Kiểm thử giả mạo (sửa 1 ký tự mã băm) | Cài và biên dịch bình thường | **Chặn và dừng ngay** |
 
-**Thực nghiệm chống giả mạo (tamper demo):** Khi sửa đúng 1 ký tự SHA-256 của gói `httpx==0.28.1` trong `requirements.lock`, lệnh `pip install --require-hashes` lập tức báo lỗi `THESE PACKAGES DO NOT MATCH THE HASHES` và dừng cài đặt. Tương tự, khi sửa 1 ký tự SHA-256 của `okhttp-4.12.0.jar` trong `gradle/verification-metadata.xml`, quá trình biên dịch Gradle dừng sau 4 giây với cảnh báo `Dependency verification failed ... This can indicate that a dependency has been compromised`. Sau khi khôi phục tệp gốc, cài môi trường ảo Python mới từ tệp khóa đạt **76/76 bài kiểm thử backend** (27 bài bỏ qua do cần emulator); biên dịch Android bản debug, release và **14/14 unit test** đều đạt.
+**Thực nghiệm chống giả mạo (tamper demo):** Khi sửa đúng 1 ký tự SHA-256 của gói `httpx==0.28.1` trong `requirements.lock`, lệnh `pip install --require-hashes` lập tức báo lỗi `THESE PACKAGES DO NOT MATCH THE HASHES` và dừng cài đặt. Tương tự, khi sửa 1 ký tự SHA-256 của `okhttp-4.12.0.jar` trong `gradle/verification-metadata.xml`, quá trình biên dịch Gradle dừng sau 4 giây với cảnh báo `Dependency verification failed ... This can indicate that a dependency has been compromised`. Sau khi khôi phục tệp gốc, cài môi trường ảo Python mới từ tệp khóa chạy đạt toàn bộ bộ kiểm thử backend hiện tại (**34 đạt, 4 bỏ qua** cần emulator; trước khi dọn bộ VNPay cũ từng đạt 76/76 và 27 bỏ qua); biên dịch Android bản debug, release và **19/19 unit test** đều đạt.
 
 **Chi phí vận hành:** Mỗi lần nâng cấp thư viện cần tạo lại tệp khóa (bằng `uv pip compile`) và cập nhật siêu dữ liệu Gradle (`gradlew --write-verification-metadata sha256`), sau đó kiểm tra thay đổi (diff) trước khi đưa vào kho mã nguồn.
 
@@ -880,7 +880,7 @@ Tệp `requirements.lock` là định dạng riêng của `pip`, không có đ�
 |---|---|
 | Số gói và tổng số mã băm | **52 gói, 675 mã băm SHA-256**; 52/52 gói có hash cho mọi tệp phân phối |
 | Đối chiếu với `requirements.lock` | **52/52 phiên bản trùng khớp hoàn toàn** |
-| Cài vào môi trường ảo mới và chạy kiểm thử backend | **76 đạt, 0 lỗi** (27 bỏ qua cần emulator), chạy ổn định **3/3 lần** |
+| Cài vào môi trường ảo mới và chạy kiểm thử backend | **34 đạt, 0 lỗi** (4 bỏ qua cần emulator trên nhánh `main` sau khi bỏ VNPay; trước đó 76 đạt / 27 bỏ qua), chạy ổn định **3/3 lần** |
 | Sửa 1 ký tự mã băm của gói wheel `httpx==0.28.1` | Bị chặn ngay: `Hash mismatch for httpx==0.28.1` |
 
 **Giới hạn công cụ:** Tại thời điểm kiểm thử, `pip 25.2` mới hỗ trợ tạo `pylock.toml` chứ chưa hỗ trợ cài đặt trực tiếp từ tệp này, vì vậy nhóm em duy trì song song cả `requirements.lock` (cho `pip`) và `pylock.toml` (cho `uv` và các công cụ chuẩn mới).
@@ -905,12 +905,12 @@ Trước khi sửa, cấu hình phát hành chỉ bật `isMinifyEnabled = true`
 
 **Bảng 3.18.** So sánh kích thước APK phát hành trước và sau khi bật R8 Optimized Resource Shrinking
 
-| Thành phần của `app-release-unsigned.apk` | Trước (chỉ `isMinifyEnabled`) | Sau (+ `isShrinkResources = true`) | Thay đổi |
+| Thành phần của `app-release-unsigned.apk` | Trước (chỉ `isMinifyEnabled`) | Sau (+ `isShrinkResources = true` & Baseline Profile) | Thay đổi |
 |---|---:|---:|---:|
-| Tổng kích thước gói APK | 5.026.918 B (~4,79 MB) | 4.216.084 B (~4,02 MB) | **−810.834 B (−16,1%)** |
+| Tổng kích thước gói APK | 5.026.918 B (~4,79 MB) | 4.217.664 B (~4,02 MB) | **−809.254 B (−16,1%)** |
 | Số tệp trong thư mục `res/` | 1.064 tệp (991.758 B) | 744 tệp (727.198 B) | **−320 tệp (−26,7%)** |
 | Bảng chỉ mục `resources.arsc` | 1.525.028 B | 926.660 B | **−598.368 B (−39,2%)** |
-| Tệp mã thực thi `classes.dex` | 6.030.296 B | 5.962.464 B | −67.832 B (−1,1%) |
+| Tệp mã thực thi `classes.dex` | 6.030.296 B | 5.965.156 B | −65.140 B (−1,1%) |
 
 Dung lượng APK giảm 16,1% giúp tải và cài đặt nhanh hơn, trong khi bảng chỉ mục `resources.arsc` nhỏ hơn 39,2% giúp giảm chi phí nạp tài nguyên lúc khởi động ứng dụng. Kiểm tra mã băm Gradle và toàn bộ unit test đều đạt; do tệp phát hành ở bước đo này chưa ký nên cần cài đặt và kiểm tra thủ công các màn hình chính trước khi đưa lên kho ứng dụng.
 
@@ -922,7 +922,7 @@ Dung lượng APK giảm 16,1% giúp tải và cài đặt nhanh hơn, trong khi
 
 | Thiết lập bảo mật mạng | Bản Release | Bản Debug | Tác dụng bảo vệ |
 |---|---|---|---|
-| `cleartextTrafficPermitted` | `false` | `true` (chỉ máy cục bộ `10.0.2.2:8000`) | Bản release không thể vô tình gửi token hay thông tin thanh toán qua HTTP bản rõ |
+| `cleartextTrafficPermitted` | `false` (`base-config`) | `false` ở `base-config`; chỉ mở `true` qua `<domain-config>` cho `10.0.2.2`, `localhost`, `127.0.0.1` | Chặn HTTP ra ngoài ở cả bản release lẫn debug, chỉ cho phép máy chủ phát triển cục bộ |
 | `<certificateTransparency enabled="true"/>` | Bật | Bật | Chỉ chấp nhận chứng chỉ đã ghi nhận trong nhật ký CT công khai, chống chứng chỉ giả (MITM); có hiệu lực ngay từ Android 16 với `targetSdk = 36` |
 | `<domainEncryption mode="enabled"/>` (ECH) | Bật | Bật | Mã hóa tên miền (SNI) khi bắt tay TLS trên Android 17+ khi máy khách và máy chủ cùng hỗ trợ |
 | `debug-overrides` (CA người dùng) | Không | Có | Chỉ cho phép kiểm thử soi lưu lượng bằng proxy trên bản debug, chặn hoàn toàn ở bản release |
@@ -954,10 +954,10 @@ Ngoài năm hạng mục chuẩn mới đã hoàn thiện ở mục 3.5.1–3.5.
 |---|---|---|---|
 | **MASVS-STORAGE** *(Lưu trữ dữ liệu)* | **Đạt** | Đặt `allowBackup="false"`, cấu hình `dataExtractionRules`/`backup_rules`; khóa bí mật PayOS chỉ nằm ở backend; API key nạp từ `local.properties`; log OkHttp tắt ở release và không gắn vào `paymentHttpClient` | `OPENWEATHER_API_KEY` hiện vẫn đưa vào `BuildConfig` phía client (có thể chuyển qua proxy backend nếu cần ẩn hoàn toàn) |
 | **MASVS-CRYPTO** *(Mật mã)* | **Đạt một phần** | Mật khẩu băm bởi Firebase Auth; webhook PayOS xác minh chữ ký HMAC-SHA256 phía backend; TLS 1.3 (+ khảo sát `X25519MLKEM768`) | Một số trường nhạy cảm trong Firestore (số tài khoản ngân hàng chủ sân, lương nhân viên) mới dựa vào mã hóa hạ tầng Google + Rules, chưa bật mã hóa phong bì (*Envelope Encryption*) tầng ứng dụng |
-| **MASVS-AUTH** *(Xác thực & phân quyền)* | **Đạt** | Firebase Authentication kèm `verify_id_token(check_revoked=True)`; Token Bucket hai tầng (IP trước xác thực + UID sau xác thực); Firestore Rules C1/H11 chống tự nâng quyền và duyệt chủ sân (70/70 test đạt) | Chưa gắn vai trò qua Custom Claims trong JWT để bỏ lượt `get()` tài liệu user trong Rules |
-| **MASVS-NETWORK** *(Giao tiếp mạng)* | **Đạt** | `network_security_config.xml` chặn hoàn toàn HTTP ở release, bật Certificate Transparency (Android 16) và ECH (Android 17+); kiểm tra bắt buộc `https://` lúc build release; `paymentHttpClient` tắt `followRedirects(false)` | Chưa kiểm thử thực địa ECH và Certificate Pinning qua proxy trên thiết bị thật Android 16/17 |
-| **MASVS-PLATFORM** *(Tương tác nền tảng)* | **Đạt** | Khóa `android:exported="false"` cho toàn bộ 9 Activity nội bộ và `MyFirebaseMessagingService`; chỉ `SplashActivity` và deep link `PaymentActivity` (`footballbooking://payment_result`) được exported, và deep link chỉ điều hướng giao diện (không tự ghi `paid`) | Cần kiểm thử fuzzing đầu vào deep link `payment_ref` trên thiết bị thật |
-| **MASVS-CODE** *(Chất lượng mã & phụ thuộc)* | **Đạt** | R8 `isMinifyEnabled = true` + `isShrinkResources = true` (−16,1% APK); khóa mã băm chuỗi cung ứng SHA-256 (52 gói Python, 552 thành phần Gradle), giới hạn kho JitPack, SBOM CycloneDX, PEP 751 & PEP 740 | Cần bổ sung quy tắc `-keep` cho các lớp `data.model.**` trong `proguard-rules.pro` trước khi phát hành chính thức bản release để tránh R8 làm rối tên trường Firestore/Gson |
+| **MASVS-AUTH** *(Xác thực & phân quyền)* | **Đạt** | Firebase Authentication kèm `verify_id_token(check_revoked=True)`; Token Bucket hai tầng (IP trước xác thực + UID sau xác thực, tự động nối Redis Lua khi đặt `REDIS_URL`); Firestore Rules C1/H11 chống tự nâng quyền và duyệt chủ sân (`51/51` test trên `main`) | Chưa gắn vai trò qua Custom Claims trong JWT để bỏ lượt `get()` tài liệu user trong Rules |
+| **MASVS-NETWORK** *(Giao tiếp mạng)* | **Đạt** | `network_security_config.xml` chặn hoàn toàn HTTP ở release (và giới hạn domain cục bộ ở debug), bật Certificate Transparency (Android 16) và ECH (Android 17+); kiểm tra bắt buộc `https://` lúc build release; `paymentHttpClient` tắt `followRedirects(false)` | Chưa kiểm thử thực địa ECH và Certificate Pinning qua proxy trên thiết bị thật Android 16/17 |
+| **MASVS-PLATFORM** *(Tương tác nền tảng)* | **Đạt** | Khóa `android:exported="false"` cho toàn bộ 8 Activity nội bộ và 1 dịch vụ nền (`MyFirebaseMessagingService`, tổng 9 thành phần); chỉ `SplashActivity` và deep link `PaymentActivity` (`footballbooking://payment_result`) được exported, và deep link chỉ điều hướng giao diện (không tự ghi `paid`) | Cần kiểm thử fuzzing đầu vào deep link `payment_ref` trên thiết bị thật |
+| **MASVS-CODE** *(Chất lượng mã & phụ thuộc)* | **Đạt** | R8 `isMinifyEnabled = true` + `isShrinkResources = true` (−16,1% APK); khóa mã băm chuỗi cung ứng SHA-256 (52 gói Python, 553 thành phần / 964 tệp Gradle), giới hạn kho JitPack, SBOM CycloneDX, PEP 751 & PEP 740 | Cần bổ sung quy tắc `-keep` cho các lớp `data.model.**` trong `proguard-rules.pro` trước khi phát hành chính thức bản release để tránh R8 làm rối tên trường Firestore/Gson |
 | **MASVS-RESILIENCE** *(Chống dịch ngược & giả mạo)* | **Đạt một phần** | Làm rối mã bytecode bằng R8; toàn bộ logic kiểm tra giá, khung giờ và chốt thanh toán được cưỡng chế phía máy chủ và Firestore Rules (C2, C3) nên chỉnh sửa client không thể gian lận đơn | Chưa tích hợp Firebase App Check (xác thực ứng dụng khách hợp lệ) và kiểm tra môi trường root/hook lúc chạy |
 | **MASVS-PRIVACY** *(Quyền riêng tư)* | **Đạt** | Tọa độ GPS chỉ giữ trong RAM để tính khoảng cách/thời tiết, không ghi xuống bộ nhớ máy; chỉ yêu cầu quyền tối thiểu (`INTERNET`, `LOCATION`, `POST_NOTIFICATIONS`, `READ_MEDIA_IMAGES`); Storage Rules giới hạn ảnh < 5 MB đúng chủ sân | Cần bổ sung màn hình đồng ý chính sách dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP trước khi phát hành công khai |
 
@@ -981,12 +981,12 @@ Toàn bộ các bộ kiểm thử tự động đã được chạy lại sau kh
 
 | Bộ kiểm thử | Quy mô kiểm thử | Kết quả |
 |---|---|---|
-| Firestore Security Rules (chạy trên Emulator) | 70 bài kiểm thử | **70/70 đạt** |
-| Backend Python (`unittest` hiện có) | 103 bài kiểm thử | **76 đạt**, 27 bỏ qua *(các bài cần emulator)* |
-| Backend Runtime & Redis Limiter (`test_runtime_and_distributed_limiter.py`) | 3 bài kiểm thử *(threadpool `anyio`, 2-worker Redis Lua)* | **3/3 đạt** |
-| Android unit test (`AiScoringEngineTest` & các test hiện có) | 14 bài kiểm thử *(5 bài đối chiếu thuật toán cũ trên 25 seed)* | **14/14 đạt** |
-| Kiểm thử OkHttp ConnectionPool (`OkHttpConnectionPoolTest`) | 2 bài kiểm thử *(chia sẻ pool/dispatcher + 20 req loopback)* | **2/2 đạt** |
-| Kiểm thử luồng nền & DiffUtil (`BackgroundThreadingAndDiffTest`) | 3 bài kiểm thử *(nice +10, rebind 200 → 1, payload)* | **3/3 đạt** |
+| Firestore Security Rules (chạy trên Emulator) | 51 bài `test()` trong 3 tệp `*.rules.test.mjs` trên `main` *(70 bài trước khi dọn nhánh cũ)* | **51/51 đạt** |
+| Backend Python (`unittest` toàn bộ dự án `main`) | 38 bài kiểm thử *(gồm 34 bài chạy trực tiếp + 4 bài cần emulator; đã loại bỏ bộ VNPay cũ)* | **34 đạt**, 4 bỏ qua |
+| — Trong đó: Runtime & Redis Limiter (`test_runtime_and_distributed_limiter.py`) | 4 bài kiểm thử *(threadpool anyio, 2-worker Redis Lua, nối 6 limiter thực tế)* | **4/4 đạt** |
+| Android unit test (`AiScoringEngineTest`, `RevenuePolicyTest` & các test gốc) | 14 bài kiểm thử *(5 bài đối chiếu thuật toán cũ trên 25 seed, 7 bài `RevenuePolicyTest`, 1 benchmark, 1 mẫu)* | **14/14 đạt** |
+| Kiểm thử OkHttp ConnectionPool (`OkHttpConnectionPoolTest`) | 2 bài kiểm thử *(chia sẻ pool/dispatcher cho 4 API + 20 req loopback)* | **2/2 đạt** |
+| Kiểm thử luồng nền & DiffUtil (`BackgroundThreadingAndDiffTest`) | 3 bài kiểm thử *(nice +10, rebind 200 → 1, diff model `User`)* | **3/3 đạt** |
 | Kiểm thử vòng đời thời tiết (`check_weather_requests.py`) | 12 trường hợp kiểm tra | **12/12 đạt** |
 | Đối chiếu danh sách sân trống (`perf.reads.mjs`) | Đối chiếu kết quả cũ và mới trên 50, 150, 300 sân | **Khớp 100% ở cả 3 quy mô** |
 
@@ -1023,9 +1023,9 @@ Tổng hợp toàn bộ các chỉ số hiệu năng và bảo mật chính đã
 | Hiệu năng | Backend PayOS (20 khách đồng thời) | Số `httpx` client được tạo | 20 | 1 | **−95%** |
 | Hiệu năng | Android OkHttp (`RetrofitClient`, 20 req) | Bắt tay TCP / Thời gian loopback | 20 lần / 45,29 ms | 1 lần / 9,48 ms | **−95% / 4,78×** |
 | Hiệu năng | Android Luồng nền & `DiffUtil` (200 sân) | Lượt rebind / Ưu tiên luồng nền | 200 phần tử / `nice = 0` | **1 phần tử / `nice = +10`** | **−99,5% rebind** |
-| Hiệu năng | Android Baseline Profile & Trang nhớ 16 KB | `baseline.prof` / `zipalign -P 16` | 2.846 B / Chưa kiểm | **3.138 B / Đạt (`0` `.so`)** | **Sẵn sàng AOT & 16 KB** |
+| Hiệu năng | Android Baseline Profile & Trang nhớ 16 KB | `baseline.prof` / `zipalign -P 16` | 2.846 B / Chưa kiểm | **3.090 B / Đạt (`0` `.so`)** | **Sẵn sàng AOT & 16 KB** |
 | Hiệu năng | Python 3.14t Free-Threading (8 luồng CPU) | Thông lượng xác minh webhook | 18.792,0 /s (3.13) | 68.005,3 /s | **3,62×** |
-| Hiệu năng | Backend đa worker + Redis Lua (2 worker) | Burst 5 req / `anyio` threadpool | Lọt 10/5 / mặc định 40 | **Chuẩn 5/5 / cấu hình động** | **Chặn đúng ngưỡng** |
+| Hiệu năng | Backend đa worker + Redis Lua (`rate_limit.py`) | Burst 5 req / `anyio` threadpool | Lọt 10/5 / mặc định 40 | **Chuẩn 5/5 (4/4 test) / cấu hình động** | **Chặn đúng ngưỡng** |
 | Hiệu năng | Android AI gợi ý Top-10 (200 sân) | Thời gian / Bộ nhớ cấp phát | 444,2 µs / 245,0 KB | 75,8 µs / 32,8 KB | **5,9× / −86,6%** |
 | Hiệu năng | Cloud Firestore (300 sân) | Lượt đọc Trang chủ / Tìm sân | 300 / 1.020 | 200 / 705 | **−33% / −31%** |
 | Hiệu năng | Bộ nhớ đệm thời tiết (10 lần, không GPS) | Lần gọi OpenWeather / Sai vị trí | 10 / 5 lần sai | 1 / 0 lần sai | **−90% / đã sửa** |
@@ -1033,7 +1033,7 @@ Tổng hợp toàn bộ các chỉ số hiệu năng và bảo mật chính đã
 | Hiệu năng | Thu gọn R8 (APK phát hành) | Dung lượng APK / `resources.arsc` | 5,03 MB / 1,53 MB | 4,22 MB / 0,93 MB | **−16,1% / −39,2%** |
 | Bảo mật | Rate Limiting (300 rác / 100 spam) | Gọi Firebase Auth / Giao dịch Firestore | 300 / 100 | 60 / 5 | **−80% / −95%** |
 | Bảo mật | Firestore Security Rules (300 sân) | Sân chưa duyệt bị lộ | 40 | 0 | **Đã chặn 100%** |
-| Bảo mật | Chuỗi cung ứng (OWASP A03 + PEP 751/740) | Gói khóa hash / Sigstore / Tamper | 0 / 0 / không chặn | 52 Py + 552 Gradle / 29 / chặn 4/4 | **100% khóa hash** |
+| Bảo mật | Chuỗi cung ứng (OWASP A03 + PEP 751/740) | Gói khóa hash / Sigstore / Tamper | 0 / 0 / không chặn | 52 Py + 553 Gradle / 29 / chặn 4/4 | **100% khóa hash** |
 | Bảo mật | Android 16 Network Security Config | Chặn HTTP + CT + ECH trong APK | Chưa cấu hình | Xác minh `aapt2` đủ 3 lớp | **Đã bật & kiểm chứng** |
 | Bảo mật | Đánh giá chuẩn OWASP MASVS v2 | Mức đáp ứng 8 nhóm kiểm soát | Chưa đối chiếu | **6/8 Đạt**, 2/8 Đạt một phần | **Chuẩn hóa toàn diện** |
 | Bảo mật | Khảo sát PQ-TLS 1.3 (`X25519MLKEM768`) | Bắt tay lai hậu lượng tử | Không hỗ trợ | Hỗ trợ (+1,05 ms cục bộ) | **Sẵn sàng PQ** |
@@ -1042,7 +1042,7 @@ Tổng hợp toàn bộ các chỉ số hiệu năng và bảo mật chính đã
 
 # KẾT LUẬN
 
-Báo cáo đã phân tích, triển khai và định lượng toàn diện các giải pháp tối ưu hóa hiệu năng và bảo mật cho hệ thống **Football Pitch Booking AI** (ứng dụng Android Java/MVVM, nền tảng Firebase và máy chủ phụ trợ FastAPI thanh toán PayOS). Về hiệu năng, các cải tiến trải rộng từ thuật toán chọn Top-K bằng min-heap trên thiết bị (nhanh hơn tới 5,9×, giảm 86,6% bộ nhớ cấp phát ở 200 sân), cắt giảm 31–33% lượt đọc Cloud Firestore (tiết kiệm hơn nửa hạn mức miễn phí ngày ở mức 100 lượt tìm/ngày), giảm tới 90% lượt gọi OpenWeather và sửa triệt để lỗi vòng đời listener, tối ưu chia sẻ OkHttp `ConnectionPool` giảm 95% lượt bắt tay TCP (nhanh hơn 4,78× trên 20 request cục bộ), hạ độ ưu tiên luồng nền (`nice = +10`), loại bỏ hoàn toàn `notifyDataSetChanged()` bằng `ListAdapter + DiffUtil` (giảm 99,5% lượt rebind), tích hợp Baseline Profiles (`baseline.prof` tăng +292 B đường chạy nóng) và kiểm chứng tương thích trang nhớ 16 KB (`zipalign -c -P 16` đạt, 0 thư viện `.so`), thu gọn 16,1% kích thước gói APK nhờ R8, đến giải phóng vòng lặp sự kiện FastAPI (tăng tốc 6,8× cho 20 phiên thanh toán đồng thời, giảm độ trễ `/health` p95 xuống 6,0 ms), tinh chỉnh threadpool `anyio` kết hợp bộ giới hạn Redis Lua cho mô hình đa worker và chứng minh tốc độ tăng 3,62× trên tải CPU xác minh webhook với Python 3.14 Free-Threading. Về bảo mật, cơ chế Token Bucket hai tầng cắt giảm 80% lượt gọi Firebase Auth rác và 95% giao dịch spam với chi phí ~1 µs; quy tắc Firestore chặn 100% sân chưa duyệt (70/70 test đạt); cấu hình bảo mật mạng Android 16 bật đủ chặn HTTP, Certificate Transparency và ECH (xác minh trực tiếp trong APK bằng `aapt2`); chuỗi cung ứng phần mềm đạt chuẩn OWASP A03:2025, PEP 751 và PEP 740 (chặn 4/4 thử nghiệm giả mạo); hệ thống đạt **6/8 nhóm kiểm soát OWASP MASVS v2** ở mức Đạt (2/8 Đạt một phần); và kết nối máy chủ đã sẵn sàng trao đổi khóa lai hậu lượng tử `X25519MLKEM768`.
+Báo cáo đã phân tích, triển khai và định lượng toàn diện các giải pháp tối ưu hóa hiệu năng và bảo mật cho hệ thống **Football Pitch Booking AI** (ứng dụng Android Java/MVVM, nền tảng Firebase và máy chủ phụ trợ FastAPI thanh toán PayOS). Về hiệu năng, các cải tiến trải rộng từ thuật toán chọn Top-K bằng min-heap trên thiết bị (nhanh hơn tới 5,9×, giảm 86,6% bộ nhớ cấp phát ở 200 sân), cắt giảm 31–33% lượt đọc Cloud Firestore (tiết kiệm hơn nửa hạn mức miễn phí ngày ở mức 100 lượt tìm/ngày), giảm tới 90% lượt gọi OpenWeather và sửa triệt để lỗi vòng đời listener, tối ưu chia sẻ OkHttp `ConnectionPool` cho cả 4 dịch vụ API giúp giảm 95% lượt bắt tay TCP (nhanh hơn 4,78× trên 20 request cục bộ), hạ độ ưu tiên luồng nền (`nice = +10`), loại bỏ hoàn toàn `notifyDataSetChanged()` trên toàn bộ ứng dụng bằng `ListAdapter + DiffUtil` và cập nhật cục bộ (giảm 99,5% lượt rebind), tích hợp Baseline Profiles (`baseline.prof` tăng từ 2.846 B lên 3.090 B) và kiểm chứng tương thích trang nhớ 16 KB (`zipalign -c -P 16` đạt, 0 thư viện `.so`), thu gọn 16,1% kích thước gói APK nhờ R8 (còn 4,22 MB ngay cả khi đã nhúng Baseline Profile), đến giải phóng vòng lặp sự kiện FastAPI (tăng tốc 6,8× cho 20 phiên thanh toán đồng thời, giảm độ trễ `/health` p95 xuống 6,0 ms), tinh chỉnh threadpool `anyio` kết hợp nối 6 bộ giới hạn trong `rate_limit.py` sang Redis Lua cho mô hình đa worker và chứng minh tốc độ tăng 3,62× trên tải CPU xác minh webhook với Python 3.14 Free-Threading. Về bảo mật, cơ chế Token Bucket hai tầng cắt giảm 80% lượt gọi Firebase Auth rác và 95% giao dịch spam với chi phí ~1 µs; quy tắc Firestore chặn 100% sân chưa duyệt (`51/51` test trên `main`); cấu hình bảo mật mạng Android 16 bật đủ chặn HTTP (giới hạn domain cục bộ cả ở debug), Certificate Transparency và ECH (xác minh trực tiếp trong APK bằng `aapt2`); chuỗi cung ứng phần mềm đạt chuẩn OWASP A03:2025, PEP 751 và PEP 740 (`52` gói Python, `553` thành phần / `964` tệp Gradle, chặn 4/4 thử nghiệm giả mạo); hệ thống đạt **6/8 nhóm kiểm soát OWASP MASVS v2** ở mức Đạt (2/8 Đạt một phần); và kết nối máy chủ đã sẵn sàng trao đổi khóa lai hậu lượng tử `X25519MLKEM768`.
 
 Các kết quả trên có giá trị trong phạm vi môi trường kiểm thử đã mô tả (JVM máy tính, Firestore Emulator, ASGI cục bộ và kiểm chứng APK). Một số giới hạn cần tiếp tục hoàn thiện trong giai đoạn sau gồm:
 1. **Đo thực địa trên thiết bị Android thật / máy ảo khởi động:** Dùng Jetpack Macrobenchmark và Android Studio CPU Profiler để đo thời gian khởi động lạnh trước/sau Baseline Profiles, đồng thời chạy hai kịch bản đã chuẩn bị sẵn cho khóa đánh thức CPU Android Vitals 2026 (`tests/perf/check_wakelocks.py`) cùng độ giật khung hình trên Android 17 (`tests/perf/measure_jank.py`) khi kết nối thiết bị hoặc khởi động máy ảo `Pixel_10_Pro_XL`.
@@ -1077,17 +1077,18 @@ Các kết quả trên có giá trị trong phạm vi môi trường kiểm th�
 - **Android – Thuật toán AI Top-K, Luồng nền & DiffUtil:**
   - `app/src/main/java/com/example/footballbooking/utils/AiScoringEngine.java`
   - `app/src/main/java/com/example/footballbooking/utils/BackgroundThreadFactory.java`
-  - `app/src/main/java/com/example/footballbooking/ui/common/adapter/PitchAdapter.java`, `CardTransactionAdapter.java`
-  - `app/src/main/java/com/example/footballbooking/ui/admin/pitch/AdminPitchModerationAdapter.java`, `ui/admin/user/AdminUserAdapter.java`
-  - `app/src/test/java/com/example/footballbooking/utils/AiScoringEngineTest.java`, `AiScoringBenchmarkTest.java`, `LegacyAiScoringEngine.java`
+  - `app/src/main/java/com/example/footballbooking/ui/common/adapter/PitchAdapter.java`, `BookingAdapter.java`, `OwnerBookingAdapter.java`
+  - `app/src/main/java/com/example/footballbooking/ui/admin/user/AdminUserAdapter.java`, `ui/customer/booking/BookingActivity.java`
+  - `app/src/test/java/com/example/footballbooking/utils/AiScoringEngineTest.java`, `AiScoringBenchmarkTest.java`, `LegacyAiScoringEngine.java`, `RevenuePolicyTest.java`
   - `app/src/test/java/com/example/footballbooking/utils/BackgroundThreadingAndDiffTest.java`
+  - `app/src/androidTest/java/com/example/footballbooking/BookingSelectionTest.java`, `PaymentEntryTest.java`
 - **Android – Vòng đời, Bộ nhớ đệm, Mạng OkHttp, Baseline Profiles, Firestore & Cấu hình phát hành:**
   - `app/src/main/java/com/example/footballbooking/data/repository/WeatherRepository.java`
   - `app/src/main/java/com/example/footballbooking/data/repository/PitchRepository.java`
   - `app/src/main/java/com/example/footballbooking/data/repository/AvailabilityRepository.java`
   - `app/src/main/java/com/example/footballbooking/data/remote/RetrofitClient.java`
   - `app/src/test/java/com/example/footballbooking/data/remote/OkHttpConnectionPoolTest.java`
-  - `app/src/main/baseline-prof.txt`, `app/src/main/res/xml/network_security_config.xml`
+  - `app/src/main/baseline-prof.txt`, `app/src/main/res/xml/network_security_config.xml`, `app/src/debug/res/xml/network_security_config.xml`
   - `app/build.gradle.kts`, `settings.gradle.kts`, `gradle/verification-metadata.xml`
 - **Backend FastAPI – Đồng thời PayOS, Giới hạn tần suất, Đa worker Redis & Free-Threading:**
   - `backend/main.py`, `backend/services/payos_service.py`, `backend/services/rate_limit.py`, `backend/services/runtime_tuning.py`
@@ -1125,7 +1126,7 @@ python3.14t -m benchmarks.bench_free_threading --json benchmarks/results/free_th
 python tests/lifecycle/measure_lifecycle.py
 python tests/lifecycle/check_weather_requests.py
 
-# 6. Firestore: Đếm lượt đọc và chạy 70 bài kiểm thử Security Rules (cần Java cho emulator)
+# 6. Firestore: Đếm lượt đọc và chạy 51 bài kiểm thử Security Rules (cần Java cho emulator)
 cd tests/firestore
 npm run perf:reads
 npm test
