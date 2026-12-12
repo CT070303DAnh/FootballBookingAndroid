@@ -79,13 +79,14 @@ public class AdminDashboardActivity extends AppCompatActivity {
             new AlertDialog.Builder(this)
                     .setTitle("Đăng xuất")
                     .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản Quản trị viên?")
-                    .setPositiveButton("Đăng xuất", (dialog, which) -> {
-                        FirebaseAuth.getInstance().signOut();
-                        Intent intent = new Intent(this, LoginActivity.class);
-                        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                        startActivity(intent);
-                        finish();
-                    })
+                    .setPositiveButton("Đăng xuất", (dialog, which) ->
+                            com.example.footballbooking.data.repository.AuthRepository.getInstance()
+                                    .logout(this, () -> {
+                                        Intent intent = new Intent(this, LoginActivity.class);
+                                        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                        startActivity(intent);
+                                        finish();
+                                    }))
                     .setNegativeButton("Hủy", null)
                     .show();
         });

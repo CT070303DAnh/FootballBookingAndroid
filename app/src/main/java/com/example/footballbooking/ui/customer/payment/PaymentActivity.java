@@ -55,6 +55,8 @@ public class PaymentActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Chống chụp màn hình / lộ ảnh Recent Apps trên màn hình thanh toán VietQR
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         setupBackNavigation();
         binding = ActivityPaymentBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
@@ -158,6 +160,11 @@ public class PaymentActivity extends AppCompatActivity {
         String result = uri.getQueryParameter("result");
         if (ref == null || !ref.matches("[a-f0-9]{32}")
                 || (paymentRef != null && !paymentRef.equals(ref))) {
+            // Chống DoS từ app ngoài gửi deep link giả khi WebView giao dịch hợp lệ đang mở
+            if (paymentRef != null && binding != null
+                    && binding.webViewPayment.getVisibility() == View.VISIBLE) {
+                return;
+            }
             showResult(false, "Đường dẫn không khớp giao dịch đang mở.", false);
             return;
         }

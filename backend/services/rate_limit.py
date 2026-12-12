@@ -105,9 +105,14 @@ CASH_CONFIRM_BY_UID = TokenBucketLimiter("cash-confirm-uid", per_minute=30, burs
 ADMIN_WRITE_BY_UID = TokenBucketLimiter("admin-write-uid", per_minute=30, burst=10)
 # Webhook PayOS: xác minh chữ ký là phép tính local, chỉ chặn lũ request.
 WEBHOOK_BY_IP = TokenBucketLimiter("webhook-ip", per_minute=300, burst=100)
+# OTP & Security endpoints: siết chặt chống email bombing và brute-force mã 6 số.
+OTP_REQUEST_BY_IP = TokenBucketLimiter("otp-request-ip", per_minute=5, burst=3)
+OTP_VERIFY_BY_IP = TokenBucketLimiter("otp-verify-ip", per_minute=15, burst=5)
+SECURITY_WRITE_BY_UID = TokenBucketLimiter("security-write-uid", per_minute=15, burst=5)
 
 ALL_LIMITERS = (AUTH_BY_IP, PAYMENT_SESSION_BY_UID, REVIEW_BY_UID,
-                CASH_CONFIRM_BY_UID, ADMIN_WRITE_BY_UID, WEBHOOK_BY_IP)
+                CASH_CONFIRM_BY_UID, ADMIN_WRITE_BY_UID, WEBHOOK_BY_IP,
+                OTP_REQUEST_BY_IP, OTP_VERIFY_BY_IP, SECURITY_WRITE_BY_UID)
 
 
 def auth_ip_guard(request: Request) -> None:
@@ -117,6 +122,14 @@ def auth_ip_guard(request: Request) -> None:
 
 def webhook_ip_guard(request: Request) -> None:
     WEBHOOK_BY_IP.check(client_ip(request))
+
+
+def otp_request_ip_guard(request: Request) -> None:
+    OTP_REQUEST_BY_IP.check(client_ip(request))
+
+
+def otp_verify_ip_guard(request: Request) -> None:
+    OTP_VERIFY_BY_IP.check(client_ip(request))
 
 
 def reset_all() -> None:

@@ -17,7 +17,7 @@ from services.firestore_service import get_db, get_user, verify_firebase_token
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
-ALLOWED_ROLES = {"customer", "owner", "owner_pending", "admin"}
+ALLOWED_ROLES = {"customer", "owner", "owner_pending"}
 ALLOWED_STATUSES = {"active", "blocked"}
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
@@ -121,6 +121,20 @@ def create_user(payload: CreateUserRequest, admin_id: str = Depends(admin_uid)):
         get_db().collection("users").document(record.uid).set(
             _profile_fields(record.uid, payload, created=True)
         )
+        # Đồng bộ JWT Custom Claims để giảm phụ thuộc vào đọc Firestore mỗi lần check quyền.
+        auth.set_custom_user_claims(record.uid, {"role": payload.role, "status": payload.status})
+        if payload.role == "owner" and payload.phoneNumber.strip():
+            from services import aes_crypto
+            acct = re.sub(r"\D", "", payload.phoneNumber.strip())
+            if acct:
+                get_db().collection("users_security").document(record.uid).set({
+                    "bankName": "MB Bank",
+                    "bankAccountEnc": aes_crypto.encrypt_field(
+                        acct, aad=f"users_security:{record.uid}:bankAccount", purpose="pii"
+                    ),
+                    "bankAccountMasked": aes_crypto.mask_sensitive(acct, visible_tail=4),
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                }, merge=True)
         return {"ok": True, "uid": record.uid}
     except auth.EmailAlreadyExistsError:
         raise HTTPException(409, "Email đã tồn tại trong Firebase Authentication") from None
@@ -154,6 +168,10 @@ def update_user(uid: str, payload: UpdateUserRequest, admin_id: str = Depends(ad
         get_db().collection("users").document(uid).update(
             _profile_fields(uid, payload)
         )
+        auth.set_custom_user_claims(uid, {"role": role, "status": status})
+        # Thu hồi refresh token ngay khi khóa tài khoản hoặc đổi mật khẩu/vai trò.
+        if status == "blocked" or payload.password:
+            auth.revoke_refresh_tokens(uid)
         return {"ok": True, "uid": uid}
     except auth.UserNotFoundError:
         raise HTTPException(404, "Không tìm thấy tài khoản Firebase") from None

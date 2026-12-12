@@ -196,16 +196,74 @@ public class OwnerBookingFragment extends Fragment
 
     @Override
     public void onConfirmCashPayment(Booking booking) {
-        new AlertDialog.Builder(requireContext())
-                .setTitle("Xác nhận đã nhận tiền")
-                .setMessage("Xác nhận đã nhận đủ "
+        com.example.footballbooking.data.repository.SecurityRepository.getInstance()
+                .getSecurityStatus(statusRes -> {
+                    if (!isAdded() || statusRes.isLoading()) return;
+                    boolean requiresPin = statusRes.isSuccess() && statusRes.data != null && statusRes.data.pinEnabled;
+                    boolean requiresTotp = statusRes.isSuccess() && statusRes.data != null && statusRes.data.totpEnabled;
+                    if (requiresPin || requiresTotp) {
+                        showStepUpCashConfirmDialog(booking, requiresPin);
+                    } else {
+                        new AlertDialog.Builder(requireContext())
+                                .setTitle("Xác nhận đã nhận tiền")
+                                .setMessage("Xác nhận đã nhận đủ "
+                                        + java.text.NumberFormat.getNumberInstance(new java.util.Locale("vi", "VN"))
+                                        .format((long) booking.getTotalAmount())
+                                        + "đ tiền mặt từ khách hàng?")
+                                .setPositiveButton("Xác nhận", (dialog, which) ->
+                                        ownerViewModel.confirmCashPayment(booking))
+                                .setNegativeButton("Hủy", null)
+                                .show();
+                    }
+                });
+    }
+
+    private void showStepUpCashConfirmDialog(Booking booking, boolean usePin) {
+        EditText etCode = new EditText(requireContext());
+        etCode.setHint(usePin ? "Nhập mã PIN giao dịch 6 số" : "Nhập mã TOTP 6 số");
+        etCode.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        LinearLayout container = new LinearLayout(requireContext());
+        container.setPadding(48, 24, 48, 0);
+        container.addView(etCode);
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle(usePin ? "Xác thực PIN (Argon2id)" : "Xác thực TOTP 2FA")
+                .setMessage("Xác nhận thu "
                         + java.text.NumberFormat.getNumberInstance(new java.util.Locale("vi", "VN"))
                         .format((long) booking.getTotalAmount())
-                        + "đ tiền mặt từ khách hàng?")
-                .setPositiveButton("Xác nhận", (dialog, which) ->
-                        ownerViewModel.confirmCashPayment(booking))
+                        + "đ tiền mặt.")
+                .setView(container)
                 .setNegativeButton("Hủy", null)
-                .show();
+                .setPositiveButton("Xác nhận", null)
+                .create();
+
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String code = etCode.getText() == null ? "" : etCode.getText().toString().trim();
+            if (!code.matches("^[0-9]{6}$")) {
+                etCode.setError("Vui lòng nhập đúng 6 chữ số");
+                return;
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            java.util.function.Consumer<com.example.footballbooking.utils.Resource<
+                    com.example.footballbooking.data.remote.api.SecurityApi.StepUpTokenResponse>> handler = res -> {
+                if (!isAdded() || res.isLoading()) return;
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                if (res.isSuccess() && res.data != null && res.data.stepUpToken != null) {
+                    dialog.dismiss();
+                    ownerViewModel.confirmCashPayment(booking, res.data.stepUpToken);
+                } else {
+                    etCode.setError(res.message != null ? res.message : "Xác thực bước hai thất bại");
+                }
+            };
+            if (usePin) {
+                com.example.footballbooking.data.repository.SecurityRepository.getInstance()
+                        .verifyTransactionPin(code, "cash_confirm", handler);
+            } else {
+                com.example.footballbooking.data.repository.SecurityRepository.getInstance()
+                        .verifyTotp(code, "cash_confirm", handler);
+            }
+        }));
+        dialog.show();
     }
 
     @Override

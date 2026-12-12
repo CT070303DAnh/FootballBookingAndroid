@@ -114,17 +114,18 @@ public class ProfileFragment extends Fragment {
         new AlertDialog.Builder(requireContext())
                 .setTitle("Đăng xuất")
                 .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản không?")
-                .setPositiveButton("Đăng xuất", (dialog, which) -> {
-                    authRepository.logout();
-                    if (getActivity() instanceof CustomerMainActivity) {
-                        ((CustomerMainActivity) getActivity()).navigateToLogin();
-                    } else {
-                        Intent intent = new Intent(requireActivity(), LoginActivity.class);
-                        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                        startActivity(intent);
-                        requireActivity().finish();
-                    }
-                })
+                .setPositiveButton("Đăng xuất", (dialog, which) ->
+                        authRepository.logout(requireContext(), () -> {
+                            if (!isAdded()) return;
+                            if (getActivity() instanceof CustomerMainActivity) {
+                                ((CustomerMainActivity) getActivity()).navigateToLogin();
+                            } else {
+                                Intent intent = new Intent(requireActivity(), LoginActivity.class);
+                                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                startActivity(intent);
+                                requireActivity().finish();
+                            }
+                        }))
                 .setNegativeButton("Hủy", null)
                 .show();
     }

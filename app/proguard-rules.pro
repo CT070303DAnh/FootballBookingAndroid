@@ -1,21 +1,22 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# =====================================================================
+# R8 / ProGuard Rules — Football Booking Android
+# =====================================================================
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Giữ nguyên cấu trúc POJO cho Firebase Firestore & Gson reflection
+# (ngăn R8 Full Mode đổi tên field/getter làm hỏng toObject() / set() ở bản Release)
+-keep class com.example.footballbooking.data.model.** { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Giữ nguyên các DTO Retrofit/Gson trong package api
+-keep class com.example.footballbooking.data.remote.api.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Giữ lại thông tin số dòng để phân tích crash nhưng ẩn tên file gốc
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Xóa bỏ hoàn toàn debug/verbose/info logs trong bản Release (chống rò rỉ Logcat + giảm DEX)
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

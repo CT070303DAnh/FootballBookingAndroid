@@ -137,8 +137,12 @@ public class OwnerViewModel extends ViewModel {
     }
 
     public void confirmCashPayment(Booking booking) {
+        confirmCashPayment(booking, null);
+    }
+
+    public void confirmCashPayment(Booking booking, String stepUpToken) {
         if (currentOwner == null) return;
-        ownerRepository.confirmCashPayment(booking, currentOwner.getUid(), actionResult);
+        ownerRepository.confirmCashPayment(booking, currentOwner.getUid(), stepUpToken, actionResult);
     }
 
     // ============================================================

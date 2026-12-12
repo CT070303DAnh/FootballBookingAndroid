@@ -42,7 +42,12 @@ public interface PaymentApi {
     @Keep
     class CashConfirmRequest {
         @SerializedName("bookingId") public final String bookingId;
-        public CashConfirmRequest(String bookingId) { this.bookingId = bookingId; }
+        @SerializedName("stepUpToken") public final String stepUpToken;
+        public CashConfirmRequest(String bookingId) { this(bookingId, null); }
+        public CashConfirmRequest(String bookingId, String stepUpToken) {
+            this.bookingId = bookingId;
+            this.stepUpToken = stepUpToken;
+        }
     }
 
     @Keep

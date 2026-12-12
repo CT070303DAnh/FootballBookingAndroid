@@ -283,8 +283,13 @@ public class OwnerRepository {
                 .addOnFailureListener(e -> result.setValue(Resource.error(e.getMessage(), false)));
     }
 
-    /** Xác nhận đã nhận tiền mặt tại sân sau khi khung giờ đã kết thúc. */
     public void confirmCashPayment(Booking booking, String ownerId,
+                                   MutableLiveData<Resource<Boolean>> result) {
+        confirmCashPayment(booking, ownerId, null, result);
+    }
+
+    /** Xác nhận đã nhận tiền mặt tại sân (hỗ trợ Step-Up JWT từ PIN Argon2id / TOTP). */
+    public void confirmCashPayment(Booking booking, String ownerId, String stepUpToken,
                                    MutableLiveData<Resource<Boolean>> result) {
         if (booking == null || booking.getBookingId() == null) {
             result.setValue(Resource.error("Dữ liệu đơn hàng không hợp lệ", false));
@@ -318,7 +323,7 @@ public class OwnerRepository {
             api.confirmCashPayment(
                     "Bearer " + tokenTask.getResult().getToken(),
                     new com.example.footballbooking.data.remote.api.PaymentApi.CashConfirmRequest(
-                            booking.getBookingId()))
+                            booking.getBookingId(), stepUpToken))
                     .enqueue(new retrofit2.Callback<com.example.footballbooking.data.remote.api.PaymentApi.CashConfirmation>() {
                         @Override
                         public void onResponse(retrofit2.Call<com.example.footballbooking.data.remote.api.PaymentApi.CashConfirmation> call,

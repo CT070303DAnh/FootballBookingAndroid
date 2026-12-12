@@ -77,14 +77,14 @@ public class OwnerDashboardActivity extends AppCompatActivity {
             new androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("Đăng xuất")
                     .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản Chủ sân?")
-                    .setPositiveButton("Đăng xuất", (dialog, which) -> {
-                        com.google.firebase.auth.FirebaseAuth.getInstance().signOut();
-                        android.content.Intent intent = new android.content.Intent(this,
-                                com.example.footballbooking.ui.auth.LoginActivity.class);
-                        intent.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                        startActivity(intent);
-                        finish();
-                    })
+                    .setPositiveButton("Đăng xuất", (dialog, which) ->
+                            AuthRepository.getInstance().logout(this, () -> {
+                                android.content.Intent intent = new android.content.Intent(this,
+                                        com.example.footballbooking.ui.auth.LoginActivity.class);
+                                intent.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                startActivity(intent);
+                                finish();
+                            }))
                     .setNegativeButton("Hủy", null)
                     .show();
         });

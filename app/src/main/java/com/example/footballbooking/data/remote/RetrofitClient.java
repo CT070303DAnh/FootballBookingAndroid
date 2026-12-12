@@ -4,6 +4,7 @@ import com.example.footballbooking.data.remote.api.WeatherApiService;
 import com.example.footballbooking.data.remote.api.PaymentApi;
 import com.example.footballbooking.data.remote.api.ReviewApi;
 import com.example.footballbooking.data.remote.api.AdminUserApi;
+import com.example.footballbooking.data.remote.api.SecurityApi;
 import com.example.footballbooking.utils.Constants;
 
 import okhttp3.ConnectionPool;
@@ -36,10 +37,12 @@ public class RetrofitClient {
     private final PaymentApi paymentApi;
     private final ReviewApi reviewApi;
     private final AdminUserApi adminUserApi;
+    private final SecurityApi securityApi;
 
     private RetrofitClient() {
-        // Logging interceptor (chỉ log mức BASIC ở debug, tắt hẳn ở release)
+        // Logging interceptor (chỉ log mức BASIC ở debug, ẩn Authorization, tắt hẳn ở release)
         HttpLoggingInterceptor loggingInterceptor = new HttpLoggingInterceptor();
+        loggingInterceptor.redactHeader("Authorization");
         loggingInterceptor.setLevel(
                 com.example.footballbooking.BuildConfig.DEBUG
                         ? HttpLoggingInterceptor.Level.BASIC
@@ -96,6 +99,13 @@ public class RetrofitClient {
                 .client(weatherHttpClient)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build().create(AdminUserApi.class);
+
+        // Security API dùng paymentHttpClient (không log HTTP, không followRedirects)
+        securityApi = new Retrofit.Builder()
+                .baseUrl(com.example.footballbooking.BuildConfig.PAYMENT_BASE_URL)
+                .client(paymentHttpClient)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build().create(SecurityApi.class);
     }
 
     public static synchronized RetrofitClient getInstance() {
@@ -112,6 +122,8 @@ public class RetrofitClient {
     public ReviewApi getReviewApi() { return reviewApi; }
 
     public AdminUserApi getAdminUserApi() { return adminUserApi; }
+
+    public SecurityApi getSecurityApi() { return securityApi; }
 
     OkHttpClient getWeatherHttpClient() {
         return weatherHttpClient;

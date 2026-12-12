@@ -644,6 +644,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Security vault collections (AES-256-GCM TOTP/bank secrets, Argon2id PIN hashes,
+    // HMAC-hashed OTP challenges, single-use JWT jti replay registry) are backend-only.
+    match /users_security/{userId} {
+      allow read, write: if false;
+    }
+
+    match /otp_challenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    match /jwt_used_jti/{jti} {
+      allow read, write: if false;
+    }
+
     // ===== REVIEWS =====
     match /reviews/{reviewId} {
       // Review ghi/ sửa/ xóa phải đi qua Backend API.
