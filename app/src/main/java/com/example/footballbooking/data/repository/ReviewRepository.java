@@ -101,31 +101,50 @@ public class ReviewRepository {
                 return;
             }
 
-            ReviewApi.CreateRequest request = new ReviewApi.CreateRequest(
-                    bookingId, rating, comment == null ? "" : comment.trim());
-            RetrofitClient.getInstance().getReviewApi()
-                    .create("Bearer " + token, request)
-                    .enqueue(new Callback<ReviewApi.CreateResponse>() {
-                        @Override
-                        public void onResponse(Call<ReviewApi.CreateResponse> call,
-                                               Response<ReviewApi.CreateResponse> response) {
-                            if (response.isSuccessful() && response.body() != null) {
-                                result.setValue(Resource.success(true));
-                            } else if (response.code() == 409) {
-                                result.setValue(Resource.error("Booking này đã được đánh giá", false));
-                            } else {
-                                result.setValue(Resource.error(
-                                        "Không lưu được đánh giá (HTTP " + response.code() + ")", false));
-                            }
-                        }
-
-                        @Override
-                        public void onFailure(Call<ReviewApi.CreateResponse> call, Throwable t) {
-                            result.setValue(Resource.error(
-                                    "Không thể kết nối máy chủ đánh giá", false));
-                        }
-                    });
+            String normalizedComment = comment == null ? "" : comment.trim();
+            com.example.footballbooking.security.RecaptchaManager recaptcha =
+                    com.example.footballbooking.security.RecaptchaManager.getInstance();
+            if (recaptcha.isConfigured()) {
+                recaptcha.execute(
+                        null,
+                        com.example.footballbooking.security.RecaptchaManager.ACTION_SUBMIT_REVIEW,
+                        recaptchaToken -> submitReviewCall(
+                                token, bookingId, rating, normalizedComment, recaptchaToken, result),
+                        errMsg -> submitReviewCall(
+                                token, bookingId, rating, normalizedComment, null, result));
+            } else {
+                submitReviewCall(token, bookingId, rating, normalizedComment, null, result);
+            }
         });
+    }
+
+    private void submitReviewCall(String bearerToken, String bookingId, float rating,
+                                  String comment, String recaptchaToken,
+                                  MutableLiveData<Resource<Boolean>> result) {
+        ReviewApi.CreateRequest request = new ReviewApi.CreateRequest(
+                bookingId, rating, comment, recaptchaToken);
+        RetrofitClient.getInstance().getReviewApi()
+                .create("Bearer " + bearerToken, request)
+                .enqueue(new Callback<ReviewApi.CreateResponse>() {
+                    @Override
+                    public void onResponse(Call<ReviewApi.CreateResponse> call,
+                                           Response<ReviewApi.CreateResponse> response) {
+                        if (response.isSuccessful() && response.body() != null) {
+                            result.setValue(Resource.success(true));
+                        } else if (response.code() == 409) {
+                            result.setValue(Resource.error("Booking này đã được đánh giá", false));
+                        } else {
+                            result.setValue(Resource.error(
+                                    "Không lưu được đánh giá (HTTP " + response.code() + ")", false));
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(Call<ReviewApi.CreateResponse> call, Throwable t) {
+                        result.setValue(Resource.error(
+                                "Không thể kết nối máy chủ đánh giá", false));
+                    }
+                });
     }
 
     public void detachReviewsListener() {

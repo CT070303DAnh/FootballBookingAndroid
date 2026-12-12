@@ -255,7 +255,16 @@ class SecurityEndpointsIntegrationTest(unittest.TestCase):
                 patch.object(sec_api.auth, "get_user_by_email", lambda email: SimpleNamespace(uid="u_1", disabled=False)), \
                 patch.object(sec_api.auth, "update_user", lambda uid, **kw: updated.append((uid, kw))), \
                 patch.object(sec_api.auth, "revoke_refresh_tokens", lambda uid: revoked.append(uid)), \
-                patch.dict(os.environ, {"APP_ENV": "development", "OTP_DEV_ECHO": "true", "SMTP_HOST": ""}, clear=False):
+                patch.dict(
+                    os.environ,
+                    {
+                        "APP_ENV": "development",
+                        "OTP_DEV_ECHO": "true",
+                        "SMTP_HOST": "",
+                        "RECAPTCHA_ENABLED": "false",
+                    },
+                    clear=False,
+                ):
 
             # 1. Request OTP
             r1 = self.client.post("/security/otp/password-reset/request", json={"email": "user@test.com"})
@@ -385,6 +394,140 @@ class SecurityEndpointsIntegrationTest(unittest.TestCase):
                 "status": "active",
             })
             self.assertEqual(res.status_code, 400)
+
+
+class RecaptchaEnterpriseTest(unittest.TestCase):
+    def setUp(self):
+        from services import recaptcha_service
+
+        self.cfg = recaptcha_service.RecaptchaConfig(
+            enabled=True,
+            project_id="androidbookingfootballai",
+            site_key="6Ld3D0YuAAAAABYHZme1wVnendmWZqBCUil1q_yS",
+            allow_threshold=0.7,
+            block_threshold=0.3,
+        )
+
+    def test_essentials_four_bucket_risk_policy(self):
+        from services import recaptcha_service
+
+        def make_resp(score):
+            return {
+                "tokenProperties": {
+                    "valid": True,
+                    "action": "LOGIN",
+                    "androidPackageName": "com.example.footballbooking",
+                },
+                "riskAnalysis": {"score": score, "reasons": []},
+            }
+
+        self.assertEqual(
+            recaptcha_service.evaluate_assessment_response(
+                make_resp(0.9), expected_action="LOGIN", config=self.cfg
+            ).decision,
+            "allow",
+        )
+        self.assertEqual(
+            recaptcha_service.evaluate_assessment_response(
+                make_resp(0.7), expected_action="LOGIN", config=self.cfg
+            ).decision,
+            "allow",
+        )
+        self.assertEqual(
+            recaptcha_service.evaluate_assessment_response(
+                make_resp(0.3), expected_action="LOGIN", config=self.cfg
+            ).decision,
+            "challenge",
+        )
+        self.assertEqual(
+            recaptcha_service.evaluate_assessment_response(
+                make_resp(0.1), expected_action="LOGIN", config=self.cfg
+            ).decision,
+            "block",
+        )
+
+    def test_rejects_invalid_token_action_mismatch_and_package_mismatch(self):
+        from services import recaptcha_service
+
+        # 1. Invalid token
+        with self.assertRaises(recaptcha_service.RecaptchaError):
+            recaptcha_service.evaluate_assessment_response(
+                {"tokenProperties": {"valid": False, "invalidReason": "EXPIRED"}},
+                expected_action="LOGIN",
+                config=self.cfg,
+            )
+
+        # 2. Action mismatch (token transplantation attack)
+        with self.assertRaises(recaptcha_service.RecaptchaError):
+            recaptcha_service.evaluate_assessment_response(
+                {
+                    "tokenProperties": {"valid": True, "action": "LOGIN"},
+                    "riskAnalysis": {"score": 0.9},
+                },
+                expected_action="CREATE_PAYMENT",
+                config=self.cfg,
+            )
+
+        # 3. Cross-app Android package mismatch
+        with self.assertRaises(recaptcha_service.RecaptchaError):
+            recaptcha_service.evaluate_assessment_response(
+                {
+                    "tokenProperties": {
+                        "valid": True,
+                        "action": "LOGIN",
+                        "androidPackageName": "com.evil.clone",
+                    },
+                    "riskAnalysis": {"score": 0.9},
+                },
+                expected_action="LOGIN",
+                config=self.cfg,
+            )
+
+    def test_verify_endpoint_blocks_low_score_and_allows_high_score(self):
+        from fastapi.testclient import TestClient
+        import main
+        from services import rate_limit, recaptcha_service
+        from types import SimpleNamespace
+
+        rate_limit.reset_all()
+        client = TestClient(main.app)
+
+        class _FakeHttpClient:
+            def __init__(self, score):
+                self.score = score
+
+            async def post(self, url, json, headers):
+                return SimpleNamespace(
+                    status_code=200,
+                    text="",
+                    json=lambda: {
+                        "tokenProperties": {
+                            "valid": True,
+                            "action": json["event"]["expectedAction"],
+                            "androidPackageName": "com.example.footballbooking",
+                        },
+                        "riskAnalysis": {"score": self.score, "reasons": []},
+                    },
+                )
+
+        with patch.object(recaptcha_service.RecaptchaConfig, "load", classmethod(lambda cls: self.cfg)), \
+                patch.object(recaptcha_service, "_get_oauth_access_token", lambda: "fake-oauth"):
+
+            with patch.object(recaptcha_service, "_get_http_client", lambda: _FakeHttpClient(0.9)):
+                ok = client.post("/security/recaptcha/verify", json={
+                    "token": "valid_token_1234567890", "action": "LOGIN"
+                })
+                self.assertEqual(ok.status_code, 200)
+                self.assertEqual(ok.json()["decision"], "allow")
+                self.assertAlmostEqual(ok.json()["score"], 0.9)
+
+            with patch.object(recaptcha_service, "_get_http_client", lambda: _FakeHttpClient(0.1)):
+                blocked = client.post("/security/recaptcha/verify", json={
+                    "token": "bot_token_1234567890", "action": "LOGIN"
+                })
+                self.assertEqual(blocked.status_code, 403)
+
+        rate_limit.reset_all()
 
 
 if __name__ == "__main__":

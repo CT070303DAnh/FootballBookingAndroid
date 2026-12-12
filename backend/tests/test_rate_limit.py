@@ -67,9 +67,12 @@ class TokenBucketTest(unittest.TestCase):
 class EndpointRateLimitTest(unittest.TestCase):
     def setUp(self):
         rate_limit.reset_all()
+        self._env_patch = patch.dict("os.environ", {"RECAPTCHA_ENABLED": "false"})
+        self._env_patch.start()
         self.client = TestClient(main.app)
 
     def tearDown(self):
+        self._env_patch.stop()
         rate_limit.reset_all()
 
     def test_ip_limit_runs_before_firebase_token_verification(self):

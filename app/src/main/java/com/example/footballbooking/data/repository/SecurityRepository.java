@@ -37,12 +37,26 @@ public class SecurityRepository {
         return instance;
     }
 
+    // ===== 3.5 reCAPTCHA v3 / ENTERPRISE =====
+
+    public void verifyRecaptcha(String token, String action,
+                                Consumer<Resource<SecurityApi.RecaptchaVerifyResponse>> callback) {
+        callback.accept(Resource.loading(null));
+        enqueue(api.verifyRecaptcha(new SecurityApi.RecaptchaVerifyRequest(token, action)), callback);
+    }
+
     // ===== 3.3 EMAIL OTP — QUÊN MẬT KHẨU (KHÔNG CẦN ĐĂNG NHẬP) =====
 
     public void requestPasswordResetOtp(String email,
                                         Consumer<Resource<SecurityApi.OtpRequestResponse>> callback) {
+        requestPasswordResetOtp(email, null, callback);
+    }
+
+    public void requestPasswordResetOtp(String email, String recaptchaToken,
+                                        Consumer<Resource<SecurityApi.OtpRequestResponse>> callback) {
         callback.accept(Resource.loading(null));
-        enqueue(api.requestPasswordResetOtp(new SecurityApi.EmailRequest(email)), callback);
+        enqueue(api.requestPasswordResetOtp(
+                new SecurityApi.EmailRequest(email, recaptchaToken)), callback);
     }
 
     public void verifyPasswordResetOtp(String challengeId, String email, String otp,

@@ -19,11 +19,17 @@ public interface ReviewApi {
         @SerializedName("bookingId") public final String bookingId;
         @SerializedName("rating") public final float rating;
         @SerializedName("comment") public final String comment;
+        @SerializedName("recaptchaToken") public final String recaptchaToken;
 
         public CreateRequest(String bookingId, float rating, String comment) {
+            this(bookingId, rating, comment, null);
+        }
+
+        public CreateRequest(String bookingId, float rating, String comment, String recaptchaToken) {
             this.bookingId = bookingId;
             this.rating = rating;
             this.comment = comment;
+            this.recaptchaToken = recaptchaToken;
         }
     }
 

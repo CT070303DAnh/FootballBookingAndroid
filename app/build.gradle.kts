@@ -37,6 +37,8 @@ android {
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"$openWeatherKey\"")
         val paymentBaseUrl = localProps.getProperty("PAYMENT_BASE_URL")
             ?: (project.findProperty("PAYMENT_BASE_URL") as String? ?: backendBaseUrl)
+        val recaptchaSiteKey: String = localProps.getProperty("RECAPTCHA_ANDROID_SITE_KEY")
+            ?: (project.findProperty("RECAPTCHA_ANDROID_SITE_KEY") as String? ?: "")
 
         val isReleaseTask = gradle.startParameter.taskNames.any {
             it.contains("release", ignoreCase = true)
@@ -54,8 +56,12 @@ android {
             require(paymentBaseUrl.startsWith("https://")) {
                 "PAYMENT_BASE_URL must use HTTPS for release builds"
             }
+            require(recaptchaSiteKey.isNotBlank()) {
+                "RECAPTCHA_ANDROID_SITE_KEY is required for release builds"
+            }
         }
         buildConfigField("String", "PAYMENT_BASE_URL", "\"$paymentBaseUrl\"")
+        buildConfigField("String", "RECAPTCHA_SITE_KEY", "\"$recaptchaSiteKey\"")
         // Inject Maps API Key vào AndroidManifest
         manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = mapsApiKey
     }
@@ -122,9 +128,10 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-analytics")
 
-    // ==================== GOOGLE MAPS & LOCATION ====================
+    // ==================== GOOGLE MAPS, LOCATION & reCAPTCHA (3.5) ====================
     implementation("com.google.android.gms:play-services-maps:19.0.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("com.google.android.recaptcha:recaptcha:18.9.4")
 
     // ==================== NETWORKING (Retrofit + OkHttp) ====================
     implementation("com.squareup.retrofit2:retrofit:2.11.0")

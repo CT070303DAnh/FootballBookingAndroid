@@ -25,6 +25,10 @@ public interface SecurityApi {
     @POST("security/jwt/sync-claims")
     Call<SimpleOkResponse> syncClaims(@Header("Authorization") String authorization);
 
+    // ===== 3.5 reCAPTCHA v3 / ENTERPRISE =====
+    @POST("security/recaptcha/verify")
+    Call<RecaptchaVerifyResponse> verifyRecaptcha(@Body RecaptchaVerifyRequest request);
+
     // ===== 3.3 EMAIL OTP — QUÊN MẬT KHẨU =====
     @POST("security/otp/password-reset/request")
     Call<OtpRequestResponse> requestPasswordResetOtp(@Body EmailRequest request);
@@ -69,7 +73,31 @@ public interface SecurityApi {
     @Keep
     class EmailRequest {
         @SerializedName("email") public final String email;
-        public EmailRequest(String email) { this.email = email; }
+        @SerializedName("recaptchaToken") public final String recaptchaToken;
+        public EmailRequest(String email) { this(email, null); }
+        public EmailRequest(String email, String recaptchaToken) {
+            this.email = email;
+            this.recaptchaToken = recaptchaToken;
+        }
+    }
+
+    @Keep
+    class RecaptchaVerifyRequest {
+        @SerializedName("token") public final String token;
+        @SerializedName("action") public final String action;
+
+        public RecaptchaVerifyRequest(String token, String action) {
+            this.token = token;
+            this.action = action;
+        }
+    }
+
+    @Keep
+    class RecaptchaVerifyResponse {
+        @SerializedName("ok") public boolean ok;
+        @SerializedName("decision") public String decision;
+        @SerializedName("score") public float score;
+        @SerializedName("action") public String action;
     }
 
     @Keep

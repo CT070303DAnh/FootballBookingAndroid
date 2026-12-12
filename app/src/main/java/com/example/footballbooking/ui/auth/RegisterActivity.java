@@ -8,10 +8,12 @@ import android.view.View;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.example.footballbooking.data.repository.SecurityRepository;
 import com.example.footballbooking.databinding.ActivityRegisterBinding;
+import com.example.footballbooking.security.RecaptchaManager;
 
 /**
- * RegisterActivity — Màn hình đăng ký tài khoản Customer.
+ * RegisterActivity — Màn hình đăng ký tài khoản Customer / Owner (kèm 3.5 reCAPTCHA).
  */
 public class RegisterActivity extends AppCompatActivity {
 
@@ -25,34 +27,30 @@ public class RegisterActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
 
         authViewModel = new ViewModelProvider(this).get(AuthViewModel.class);
+        RecaptchaManager.getInstance().warmUp(getApplication());
 
         setupUI();
         observeViewModel();
     }
 
     private void setupUI() {
-        // Render HTML text
         binding.tvGoLogin.setText(Html.fromHtml(
                 getString(com.example.footballbooking.R.string.text_have_account),
                 Html.FROM_HTML_MODE_COMPACT));
 
-        // Nút Back
         binding.btnBack.setOnClickListener(v -> {
             finish();
             overridePendingTransition(android.R.anim.slide_in_left,
                                        android.R.anim.slide_out_right);
         });
 
-        // Enter key trên confirm password → trigger register
         binding.etConfirmPassword.setOnEditorActionListener((v, actionId, event) -> {
             attemptRegister();
             return true;
         });
 
-        // Nút Đăng ký
         binding.btnRegister.setOnClickListener(v -> attemptRegister());
 
-        // Điều hướng về Login
         binding.tvGoLogin.setOnClickListener(v -> {
             startActivity(new Intent(this, LoginActivity.class));
             finish();
@@ -76,7 +74,6 @@ public class RegisterActivity extends AppCompatActivity {
                         } else {
                             android.widget.Toast.makeText(this, "Đăng ký thành công!", android.widget.Toast.LENGTH_SHORT).show();
                         }
-                        // Đăng ký thành công → chuyển về Login
                         com.example.footballbooking.data.repository.AuthRepository.getInstance().logout();
                         Intent intent = new Intent(this, LoginActivity.class);
                         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK |
@@ -101,13 +98,12 @@ public class RegisterActivity extends AppCompatActivity {
         String email            = getText(binding.etEmail);
         String password         = getText(binding.etPassword);
         String confirmPassword  = getText(binding.etConfirmPassword);
-        
+
         String role = com.example.footballbooking.utils.Constants.ROLE_CUSTOMER;
         if (binding.rbOwner.isChecked()) {
             role = com.example.footballbooking.utils.Constants.ROLE_OWNER;
         }
 
-        // Validate ở ViewModel
         String error = authViewModel.validateRegisterInput(
                 email, password, confirmPassword, displayName, phone);
 
@@ -116,10 +112,34 @@ public class RegisterActivity extends AppCompatActivity {
             return;
         }
 
-        authViewModel.register(email, password, displayName, phone, role);
+        final String selectedRole = role;
+        if (!RecaptchaManager.getInstance().isConfigured()) {
+            authViewModel.register(email, password, displayName, phone, selectedRole);
+            return;
+        }
+        showLoading(true);
+        RecaptchaManager.getInstance().execute(
+                getApplication(),
+                RecaptchaManager.ACTION_SIGNUP,
+                token -> SecurityRepository.getInstance().verifyRecaptcha(token, "SIGNUP", res -> {
+                    if (isFinishing() || isDestroyed() || res.isLoading()) return;
+                    if (res.isSuccess() && res.data != null && !"block".equals(res.data.decision)) {
+                        authViewModel.register(email, password, displayName, phone, selectedRole);
+                    } else {
+                        showLoading(false);
+                        showError(res.message != null
+                                ? res.message
+                                : "Đăng ký bị từ chối bởi bảo vệ chống bot (reCAPTCHA).");
+                    }
+                }),
+                errMsg -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    showLoading(false);
+                    showError(errMsg);
+                }
+        );
     }
 
-    /** Helper: lấy text an toàn từ EditText */
     private String getText(android.widget.EditText et) {
         return et.getText() != null ? et.getText().toString().trim() : "";
     }

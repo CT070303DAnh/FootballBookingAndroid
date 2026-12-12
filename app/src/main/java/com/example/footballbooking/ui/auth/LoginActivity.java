@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.example.footballbooking.data.repository.SecurityRepository;
 import com.example.footballbooking.databinding.ActivityLoginBinding;
+import com.example.footballbooking.security.RecaptchaManager;
 import com.example.footballbooking.security.SecureLocalStore;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
@@ -39,6 +40,8 @@ public class LoginActivity extends AppCompatActivity {
 
         // Khởi tạo ViewModel
         authViewModel = new ViewModelProvider(this).get(AuthViewModel.class);
+        // Khởi tạo trước reCAPTCHA Enterprise SDK để tránh trễ khi bấm Đăng nhập
+        RecaptchaManager.getInstance().warmUp(getApplication());
 
         setupUI();
         observeViewModel();
@@ -129,8 +132,32 @@ public class LoginActivity extends AppCompatActivity {
             return;
         }
 
-        // Gọi login
-        authViewModel.loginWithEmail(email, password);
+        // 3.5 reCAPTCHA v3 / Enterprise: lấy token và chấm điểm rủi ro ở Backend trước khi login
+        if (!RecaptchaManager.getInstance().isConfigured()) {
+            authViewModel.loginWithEmail(email, password);
+            return;
+        }
+        showLoading(true);
+        RecaptchaManager.getInstance().execute(
+                getApplication(),
+                RecaptchaManager.ACTION_LOGIN,
+                token -> SecurityRepository.getInstance().verifyRecaptcha(token, "LOGIN", res -> {
+                    if (isFinishing() || isDestroyed() || res.isLoading()) return;
+                    if (res.isSuccess() && res.data != null && !"block".equals(res.data.decision)) {
+                        authViewModel.loginWithEmail(email, password);
+                    } else {
+                        showLoading(false);
+                        showError(res.message != null
+                                ? res.message
+                                : "Yêu cầu bị từ chối bởi bảo vệ chống bot (reCAPTCHA).");
+                    }
+                }),
+                errMsg -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    showLoading(false);
+                    showError(errMsg);
+                }
+        );
     }
 
     private void navigateByRole(String role) {
@@ -217,21 +244,30 @@ public class LoginActivity extends AppCompatActivity {
                 return;
             }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            SecurityRepository.getInstance().requestPasswordResetOtp(email, resource -> {
-                if (isFinishing() || isDestroyed() || resource.isLoading()) return;
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-                if (resource.isSuccess() && resource.data != null) {
-                    dialog.dismiss();
-                    String hint = resource.data.devOtp != null
-                            ? " (Dev OTP: " + resource.data.devOtp + ")" : "";
-                    Toast.makeText(this, "Đã gửi yêu cầu OTP" + hint, Toast.LENGTH_LONG).show();
-                    showVerifyOtpAndResetDialog(email, resource.data.challengeId);
-                } else if (resource.isError()) {
-                    Snackbar.make(binding.getRoot(),
-                            resource.message != null ? resource.message : "Không thể gửi OTP",
-                            Snackbar.LENGTH_LONG).show();
-                }
-            });
+            RecaptchaManager.getInstance().execute(
+                    getApplication(),
+                    RecaptchaManager.ACTION_PASSWORD_RESET,
+                    recaptchaToken -> SecurityRepository.getInstance().requestPasswordResetOtp(
+                            email, recaptchaToken, resource -> {
+                                if (isFinishing() || isDestroyed() || resource.isLoading()) return;
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                                if (resource.isSuccess() && resource.data != null) {
+                                    dialog.dismiss();
+                                    String hint = resource.data.devOtp != null
+                                            ? " (Dev OTP: " + resource.data.devOtp + ")" : "";
+                                    Toast.makeText(this, "Đã gửi yêu cầu OTP" + hint, Toast.LENGTH_LONG).show();
+                                    showVerifyOtpAndResetDialog(email, resource.data.challengeId);
+                                } else if (resource.isError()) {
+                                    Snackbar.make(binding.getRoot(),
+                                            resource.message != null ? resource.message : "Không thể gửi OTP",
+                                            Snackbar.LENGTH_LONG).show();
+                                }
+                            }),
+                    errMsg -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                        Snackbar.make(binding.getRoot(), errMsg, Snackbar.LENGTH_LONG).show();
+                    });
         }));
         dialog.show();
     }

@@ -19,7 +19,7 @@ from firebase_admin import auth, firestore
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from services import aes_crypto, jwt_service, otp_service, password_hash
+from services import aes_crypto, jwt_service, otp_service, password_hash, recaptcha_service
 from services.firestore_service import get_db, get_user, verify_firebase_token
 from services.rate_limit import (
     SECURITY_WRITE_BY_UID,
@@ -44,6 +44,13 @@ ALLOWED_STEPUP_PURPOSES = {"cash_confirm", "bank_update", "admin_action"}
 class PasswordResetOtpRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
+    recaptchaToken: str | None = Field(default=None, max_length=4096)
+
+
+class RecaptchaVerifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=10, max_length=4096)
+    action: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_/-]+$")
 
 
 class PasswordResetOtpVerifyRequest(BaseModel):
@@ -190,6 +197,29 @@ def _create_password_reset_challenge(email: str) -> tuple[str, str, bool]:
     return challenge_id, otp_code, delivered
 
 
+@router.post("/recaptcha/verify")
+async def verify_recaptcha_endpoint(
+    payload: RecaptchaVerifyRequest,
+    _ip: None = Depends(auth_ip_guard),
+):
+    """3.5 reCAPTCHA v3/Enterprise standalone verification (LOGIN, SIGNUP, ...)."""
+    try:
+        result = await recaptcha_service.verify_recaptcha_token(
+            payload.token,
+            expected_action=payload.action,
+            require_allow=False,
+        )
+    except recaptcha_service.RecaptchaError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    return _no_store({
+        "ok": True,
+        "decision": result.decision,
+        "score": result.score,
+        "action": result.action,
+        "reasons": result.reasons,
+    })
+
+
 @router.post("/otp/password-reset/request")
 async def request_password_reset_otp(
     payload: PasswordResetOtpRequest,
@@ -198,6 +228,15 @@ async def request_password_reset_otp(
     email = payload.email.strip().lower()
     if not EMAIL_RE.fullmatch(email):
         raise HTTPException(400, "Email không hợp lệ")
+
+    try:
+        await recaptcha_service.verify_recaptcha_token(
+            payload.recaptchaToken,
+            expected_action="PASSWORD_RESET",
+            require_allow=True,
+        )
+    except recaptcha_service.RecaptchaError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
 
     challenge_id, otp_code, delivered = await run_in_threadpool(_create_password_reset_challenge, email)
     response: dict[str, Any] = {

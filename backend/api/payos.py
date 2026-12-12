@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from services import recaptcha_service
 from services.rate_limit import PAYMENT_SESSION_BY_UID, auth_ip_guard, webhook_ip_guard
 from services.firestore_service import verify_firebase_token
 from services.payos_service import PaymentError, Settings, create_session, payment_status, reconcile_session, settle_webhook
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 class PaymentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bookingId: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    recaptchaToken: str | None = Field(default=None, max_length=4096)
 
 
 def customer_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = Header(default=None)):
@@ -45,6 +47,14 @@ def _error(exc: Exception):
 @router.post("/sessions")
 async def post_session(payload: PaymentRequest, uid: str = Depends(customer_uid)):
     PAYMENT_SESSION_BY_UID.check(uid)
+    try:
+        await recaptcha_service.verify_recaptcha_token(
+            payload.recaptchaToken,
+            expected_action="CREATE_PAYMENT",
+            require_allow=False,
+        )
+    except recaptcha_service.RecaptchaError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
     try:
         return JSONResponse(await create_session(uid, payload.bookingId),
                             headers={"Cache-Control": "no-store"})

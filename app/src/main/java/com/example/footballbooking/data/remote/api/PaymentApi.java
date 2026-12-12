@@ -24,7 +24,12 @@ public interface PaymentApi {
     @Keep
     class CreateRequest {
         @SerializedName("bookingId") public final String bookingId;
-        public CreateRequest(String bookingId) { this.bookingId = bookingId; }
+        @SerializedName("recaptchaToken") public final String recaptchaToken;
+        public CreateRequest(String bookingId) { this(bookingId, null); }
+        public CreateRequest(String bookingId, String recaptchaToken) {
+            this.bookingId = bookingId;
+            this.recaptchaToken = recaptchaToken;
+        }
     }
     @Keep
     class Session {

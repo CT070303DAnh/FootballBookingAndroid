@@ -44,6 +44,7 @@ public class CustomerMainActivity extends AppCompatActivity {
         setContentView(binding.getRoot());
 
         applySystemBarInsets();
+        com.example.footballbooking.security.RecaptchaManager.getInstance().warmUp(getApplication());
         setupNavigation();
         setupBackNavigation();
     }

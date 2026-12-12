@@ -20,6 +20,7 @@ import com.example.footballbooking.BuildConfig;
 import com.example.footballbooking.data.remote.RetrofitClient;
 import com.example.footballbooking.data.remote.api.PaymentApi;
 import com.example.footballbooking.databinding.ActivityPaymentBinding;
+import com.example.footballbooking.security.RecaptchaManager;
 import com.example.footballbooking.ui.customer.CustomerMainActivity;
 import com.example.footballbooking.utils.Constants;
 import com.google.firebase.auth.FirebaseAuth;
@@ -57,6 +58,7 @@ public class PaymentActivity extends AppCompatActivity {
         super.onCreate(state);
         // Chống chụp màn hình / lộ ảnh Recent Apps trên màn hình thanh toán VietQR
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        RecaptchaManager.getInstance().warmUp(getApplication());
         setupBackNavigation();
         binding = ActivityPaymentBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
@@ -228,10 +230,35 @@ public class PaymentActivity extends AppCompatActivity {
 
             PaymentApi api = RetrofitClient.getInstance().getPaymentApi();
             String bearer = "Bearer " + task.getResult().getToken();
-            activeCall = create ? api.create(bearer, new PaymentApi.CreateRequest(bookingId))
+            if (create && RecaptchaManager.getInstance().isConfigured()) {
+                RecaptchaManager.getInstance().execute(
+                        getApplication(),
+                        RecaptchaManager.ACTION_CREATE_PAYMENT,
+                        recaptchaToken -> {
+                            if (binding == null || isFinishing()) return;
+                            executeSessionCall(
+                                    api.create(bearer, new PaymentApi.CreateRequest(bookingId, recaptchaToken)),
+                                    create, forceRefreshToken);
+                        },
+                        errMsg -> {
+                            if (binding == null || isFinishing()) return;
+                            busy = false;
+                            showResult(false, errMsg, false);
+                        });
+                return;
+            }
+            Call<PaymentApi.Session> call = create
+                    ? api.create(bearer, new PaymentApi.CreateRequest(bookingId))
                     : reconcile ? api.reconcile(bearer, paymentRef)
                     : api.status(bearer, paymentRef);
-            activeCall.enqueue(new Callback<PaymentApi.Session>() {
+            executeSessionCall(call, create, forceRefreshToken);
+        });
+    }
+
+    private void executeSessionCall(Call<PaymentApi.Session> call, boolean create,
+                                    boolean forceRefreshToken) {
+        activeCall = call;
+        activeCall.enqueue(new Callback<PaymentApi.Session>() {
                 @Override
                 public void onResponse(@NonNull Call<PaymentApi.Session> call,
                                        @NonNull Response<PaymentApi.Session> response) {
@@ -283,7 +310,6 @@ public class PaymentActivity extends AppCompatActivity {
                     scheduleStatusCheck();
                 }
             });
-        });
     }
 
     private void renderSession(PaymentApi.Session session, boolean create) {

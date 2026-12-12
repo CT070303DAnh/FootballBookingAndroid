@@ -13,6 +13,7 @@ from api.cash import router as cash_router
 from api.admin_users import router as admin_users_router
 from api.security import router as security_router
 from services.payos_service import PaymentError, Settings as PayOSSettings, close_payos_clients
+from services.recaptcha_service import close_recaptcha_clients
 from services.runtime_tuning import configure_anyio_threadpool
 
 
@@ -20,8 +21,9 @@ from services.runtime_tuning import configure_anyio_threadpool
 async def lifespan(_app: FastAPI):
     configure_anyio_threadpool()
     yield
-    # Đóng httpx client dùng chung của PayOS khi server tắt.
+    # Đóng các httpx client dùng chung khi server tắt.
     await close_payos_clients()
+    await close_recaptcha_clients()
 
 
 _is_prod = os.getenv("APP_ENV", "development").strip().lower() == "production"
