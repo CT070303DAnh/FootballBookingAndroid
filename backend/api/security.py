@@ -44,12 +44,12 @@ ALLOWED_STEPUP_PURPOSES = {"cash_confirm", "bank_update", "admin_action"}
 class PasswordResetOtpRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
-    recaptchaToken: str | None = Field(default=None, max_length=4096)
+    recaptchaToken: str | None = Field(default=None, max_length=16384)
 
 
 class RecaptchaVerifyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    token: str = Field(min_length=10, max_length=4096)
+    token: str = Field(min_length=10, max_length=16384)
     action: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_/-]+$")
 
 

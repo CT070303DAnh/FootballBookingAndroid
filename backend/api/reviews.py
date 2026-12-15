@@ -19,7 +19,7 @@ class ReviewRequest(BaseModel):
     bookingId: str = Field(min_length=1, max_length=128)
     rating: float = Field(ge=1, le=5)
     comment: str = Field(default="", max_length=1000)
-    recaptchaToken: str | None = Field(default=None, max_length=4096)
+    recaptchaToken: str | None = Field(default=None, max_length=16384)
 
 
 def customer_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = Header(default=None)) -> str:

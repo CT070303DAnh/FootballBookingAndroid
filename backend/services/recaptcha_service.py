@@ -25,7 +25,7 @@ from google.auth.transport.requests import Request as GoogleAuthRequest
 import httpx
 from starlette.concurrency import run_in_threadpool
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")
 
 CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 EXPECTED_ANDROID_PACKAGE = "com.example.footballbooking"
@@ -212,6 +212,10 @@ async def verify_recaptcha_token(
 
     result = evaluate_assessment_response(
         resp.json(), expected_action=expected_action, config=cfg
+    )
+    logging.getLogger("uvicorn.error").info(
+        "reCAPTCHA assessment: action=%s score=%.2f decision=%s reasons=%s",
+        result.action, result.score, result.decision, result.reasons,
     )
     if result.decision == "block":
         logger.warning(

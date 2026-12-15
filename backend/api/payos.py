@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 class PaymentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     bookingId: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
-    recaptchaToken: str | None = Field(default=None, max_length=4096)
+    recaptchaToken: str | None = Field(default=None, max_length=16384)
 
 
 def customer_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = Header(default=None)):
