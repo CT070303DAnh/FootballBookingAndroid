@@ -174,7 +174,15 @@
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Mã hóa STK nhận tiền (AES-256-GCM)" />
+                    android:text="Mã hóa STK nhận tiền (AES-256-GCM)"
+                    android:layout_marginBottom="8dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_owner_change_password"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Đổi mật khẩu đăng nhập" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

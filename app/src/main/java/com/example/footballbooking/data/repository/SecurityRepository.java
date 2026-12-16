@@ -5,7 +5,11 @@ import androidx.annotation.NonNull;
 import com.example.footballbooking.data.remote.RetrofitClient;
 import com.example.footballbooking.data.remote.api.SecurityApi;
 import com.example.footballbooking.utils.Resource;
+import com.google.firebase.FirebaseNetworkException;
+import com.google.firebase.auth.AuthCredential;
+import com.google.firebase.auth.EmailAuthProvider;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -120,6 +124,49 @@ public class SecurityRepository {
 
     public void getEncryptedBankAccount(Consumer<Resource<SecurityApi.BankVaultResponse>> callback) {
         withBearerToken(false, bearer -> api.getBankVault(bearer), callback);
+    }
+
+    /**
+     * Đổi mật khẩu an toàn cho Customer / Owner đang đăng nhập:
+     * 1. Bắt buộc re-authenticate bằng mật khẩu hiện tại trên Firebase Auth (làm mới auth_time).
+     * 2. Lấy Firebase ID Token mới nhất (forceRefresh = true).
+     * 3. Gửi về Backend POST /security/password/change để kiểm tra auth_time, độ mạnh mật khẩu,
+     *    cập nhật lên Firebase Auth và thu hồi toàn bộ refresh token cũ.
+     */
+    public void changePassword(String currentPassword, String newPassword,
+                               Consumer<Resource<SecurityApi.SimpleOkResponse>> callback) {
+        callback.accept(Resource.loading(null));
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null || user.getEmail() == null || user.getEmail().trim().isEmpty()) {
+            callback.accept(Resource.error("Vui lòng đăng nhập lại", null));
+            return;
+        }
+        AuthCredential credential = EmailAuthProvider.getCredential(user.getEmail(), currentPassword);
+        user.reauthenticate(credential).addOnCompleteListener(reauthTask -> {
+            if (!reauthTask.isSuccessful()) {
+                Exception ex = reauthTask.getException();
+                String msg;
+                if (ex instanceof FirebaseNetworkException) {
+                    msg = "Không có kết nối mạng. Vui lòng thử lại.";
+                } else if (ex instanceof FirebaseAuthInvalidCredentialsException) {
+                    msg = "Mật khẩu hiện tại không chính xác.";
+                } else {
+                    msg = "Xác thực mật khẩu hiện tại thất bại. Vui lòng kiểm tra lại.";
+                }
+                callback.accept(Resource.error(msg, null));
+                return;
+            }
+            user.getIdToken(true).addOnCompleteListener(tokenTask -> {
+                if (!tokenTask.isSuccessful() || tokenTask.getResult() == null
+                        || tokenTask.getResult().getToken() == null) {
+                    callback.accept(Resource.error("Không làm mới được JWT xác thực", null));
+                    return;
+                }
+                String bearer = "Bearer " + tokenTask.getResult().getToken();
+                enqueue(api.changePassword(bearer, new SecurityApi.ChangePasswordRequest(newPassword)),
+                        callback);
+            });
+        });
     }
 
     private interface AuthorizedCallFactory<T> {

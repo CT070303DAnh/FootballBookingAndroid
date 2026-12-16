@@ -304,6 +304,50 @@ class SecurityEndpointsIntegrationTest(unittest.TestCase):
             })
             self.assertEqual(r3_replay.status_code, 401)
 
+    def test_change_password_requires_recent_auth_validates_strength_and_revokes(self):
+        from api import security as sec_api
+        import time as _time
+
+        profile = {"uid": "cust_1", "email": "cust@test.com", "role": "customer", "status": "active"}
+        updated = []
+        revoked = []
+        fresh_ts = int(_time.time())
+        stale_ts = fresh_ts - 600
+
+        with patch.object(sec_api, "get_user", lambda uid: profile), \
+                patch.object(sec_api.auth, "update_user", lambda uid, **kw: updated.append((uid, kw))), \
+                patch.object(sec_api.auth, "revoke_refresh_tokens", lambda uid: revoked.append(uid)):
+
+            # 1. Stale auth_time (> 5 minutes) must be rejected with 403
+            with patch.object(sec_api, "verify_firebase_token",
+                              lambda tok, check_revoked=False: {"uid": "cust_1", "auth_time": stale_ts}):
+                r_stale = self.client.post(
+                    "/security/password/change",
+                    headers={"Authorization": "Bearer stale-tok"},
+                    json={"newPassword": "StrongPass123"},
+                )
+                self.assertEqual(r_stale.status_code, 403)
+
+            # 2. Fresh auth_time + weak password must be rejected with 400
+            with patch.object(sec_api, "verify_firebase_token",
+                              lambda tok, check_revoked=False: {"uid": "cust_1", "auth_time": fresh_ts}):
+                r_weak = self.client.post(
+                    "/security/password/change",
+                    headers={"Authorization": "Bearer fresh-tok"},
+                    json={"newPassword": "password123"},
+                )
+                self.assertEqual(r_weak.status_code, 400)
+
+                # 3. Fresh auth_time + strong password succeeds & revokes refresh tokens
+                r_ok = self.client.post(
+                    "/security/password/change",
+                    headers={"Authorization": "Bearer fresh-tok"},
+                    json={"newPassword": "StrongPass123"},
+                )
+                self.assertEqual(r_ok.status_code, 200)
+                self.assertEqual(updated, [("cust_1", {"password": "StrongPass123"})])
+                self.assertEqual(revoked, ["cust_1"])
+
     def test_totp_aes_vault_argon2id_pin_and_cash_step_up_flow(self):
         from api import security as sec_api, cash as cash_api
 

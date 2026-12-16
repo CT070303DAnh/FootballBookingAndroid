@@ -18,6 +18,7 @@ import com.example.footballbooking.data.model.User;
 import com.example.footballbooking.data.repository.AuthRepository;
 import com.example.footballbooking.databinding.FragmentProfileBinding;
 import com.example.footballbooking.ui.auth.LoginActivity;
+import com.example.footballbooking.ui.common.ChangePasswordDialogHelper;
 import com.example.footballbooking.ui.customer.CustomerMainActivity;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -98,6 +99,10 @@ public class ProfileFragment extends Fragment {
         // Mở Bản đồ sân bóng
         binding.layoutMenuMap.setOnClickListener(v -> navigateToTab(R.id.nav_map));
 
+        // Đổi mật khẩu (Re-auth + Backend revoke refresh tokens)
+        binding.layoutMenuChangePassword.setOnClickListener(v ->
+                ChangePasswordDialogHelper.show(this, this::performSecureLogout));
+
         // Nút Đăng xuất
         binding.btnLogout.setOnClickListener(v -> showLogoutConfirmationDialog());
     }
@@ -114,20 +119,24 @@ public class ProfileFragment extends Fragment {
         new AlertDialog.Builder(requireContext())
                 .setTitle("Đăng xuất")
                 .setMessage("Bạn có chắc chắn muốn đăng xuất tài khoản không?")
-                .setPositiveButton("Đăng xuất", (dialog, which) ->
-                        authRepository.logout(requireContext(), () -> {
-                            if (!isAdded()) return;
-                            if (getActivity() instanceof CustomerMainActivity) {
-                                ((CustomerMainActivity) getActivity()).navigateToLogin();
-                            } else {
-                                Intent intent = new Intent(requireActivity(), LoginActivity.class);
-                                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                                startActivity(intent);
-                                requireActivity().finish();
-                            }
-                        }))
+                .setPositiveButton("Đăng xuất", (dialog, which) -> performSecureLogout())
                 .setNegativeButton("Hủy", null)
                 .show();
+    }
+
+    private void performSecureLogout() {
+        if (!isAdded()) return;
+        authRepository.logout(requireContext(), () -> {
+            if (!isAdded()) return;
+            if (getActivity() instanceof CustomerMainActivity) {
+                ((CustomerMainActivity) getActivity()).navigateToLogin();
+            } else {
+                Intent intent = new Intent(requireActivity(), LoginActivity.class);
+                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(intent);
+                requireActivity().finish();
+            }
+        });
     }
 
     @Override

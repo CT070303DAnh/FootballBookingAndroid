@@ -24,6 +24,7 @@ import com.example.footballbooking.data.repository.AuthRepository;
 import com.example.footballbooking.data.repository.SecurityRepository;
 import com.example.footballbooking.databinding.FragmentOwnerProfileBinding;
 import com.example.footballbooking.ui.auth.LoginActivity;
+import com.example.footballbooking.ui.common.ChangePasswordDialogHelper;
 import com.example.footballbooking.ui.owner.OwnerViewModel;
 import com.example.footballbooking.utils.Constants;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -84,6 +85,8 @@ public class OwnerProfileFragment extends Fragment {
         binding.btnSetupTotp.setOnClickListener(v -> startTotpSetupFlow());
         binding.btnSetTransactionPin.setOnClickListener(v -> showSetPinDialog());
         binding.btnEncryptBankVault.setOnClickListener(v -> showBankVaultDialog());
+        binding.btnOwnerChangePassword.setOnClickListener(v ->
+                ChangePasswordDialogHelper.show(this, this::performSecureLogout));
     }
 
     private void loadSecurityStatus() {
@@ -275,17 +278,20 @@ public class OwnerProfileFragment extends Fragment {
                 new AlertDialog.Builder(requireContext())
                         .setTitle("Đăng xuất")
                         .setMessage("Bạn muốn đăng xuất khỏi tài khoản chủ sân?")
-                        .setPositiveButton("Đăng xuất", (d, w) -> {
-                            AuthRepository.getInstance().logout(requireContext(), () -> {
-                                if (!isAdded()) return;
-                                Intent intent = new Intent(requireContext(), LoginActivity.class);
-                                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                                startActivity(intent);
-                                requireActivity().finish();
-                            });
-                        })
+                        .setPositiveButton("Đăng xuất", (d, w) -> performSecureLogout())
                         .setNegativeButton("Hủy", null)
                         .show());
+    }
+
+    private void performSecureLogout() {
+        if (!isAdded()) return;
+        AuthRepository.getInstance().logout(requireContext(), () -> {
+            if (!isAdded()) return;
+            Intent intent = new Intent(requireContext(), LoginActivity.class);
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(intent);
+            requireActivity().finish();
+        });
     }
 
     @Override

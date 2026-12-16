@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 PIN_LOCKOUT_MAX_ATTEMPTS = 5
 PIN_LOCKOUT_MINUTES = 15
+RECENT_AUTH_MAX_AGE_SECONDS = 300
 ALLOWED_STEPUP_PURPOSES = {"cash_confirm", "bank_update", "admin_action"}
 
 
@@ -63,6 +64,11 @@ class PasswordResetOtpVerifyRequest(BaseModel):
 class PasswordResetConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     resetToken: str = Field(min_length=20, max_length=2048)
+    newPassword: str = Field(min_length=8, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     newPassword: str = Field(min_length=8, max_length=128)
 
 
@@ -107,7 +113,7 @@ def authenticated_user(
         raise HTTPException(401, "Phiên đăng nhập không hợp lệ") from None
     if profile.get("status", "active") != "active":
         raise HTTPException(403, "Tài khoản đang bị khóa")
-    return profile
+    return {**profile, "_auth_time": claims.get("auth_time")}
 
 
 def _no_store(payload: dict[str, Any], status_code: int = 200) -> JSONResponse:
@@ -349,6 +355,44 @@ async def confirm_password_reset(
     return _no_store({
         "ok": True,
         "message": "Đặt lại mật khẩu thành công. Mọi phiên đăng nhập cũ đã bị thu hồi.",
+    })
+
+
+def _change_password_in_auth(uid: str, new_password: str) -> None:
+    auth.update_user(uid, password=new_password)
+    auth.revoke_refresh_tokens(uid)
+
+
+@router.post("/password/change")
+async def change_password(
+    payload: ChangePasswordRequest,
+    user: dict[str, Any] = Depends(authenticated_user),
+):
+    """Đổi mật khẩu cho người dùng đang đăng nhập (Customer / Owner).
+
+    Yêu cầu client đã re-authenticate bằng mật khẩu hiện tại (auth_time <= 5 phút),
+    kiểm tra chính sách mật khẩu mạnh, cập nhật lên Firebase Auth và thu hồi toàn bộ
+    refresh token cũ.
+    """
+    uid = user["uid"]
+    SECURITY_WRITE_BY_UID.check(uid)
+
+    auth_time = user.get("_auth_time")
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    if not isinstance(auth_time, (int, float)) or (now_ts - int(auth_time)) > RECENT_AUTH_MAX_AGE_SECONDS:
+        raise HTTPException(
+            403,
+            "Phiên xác thực đã cũ. Vui lòng nhập lại mật khẩu hiện tại để đổi mật khẩu.",
+        )
+
+    err = password_hash.validate_password_strength(payload.newPassword)
+    if err:
+        raise HTTPException(400, err)
+
+    await run_in_threadpool(_change_password_in_auth, uid, payload.newPassword)
+    return _no_store({
+        "ok": True,
+        "message": "Đổi mật khẩu thành công. Mọi phiên đăng nhập cũ đã bị thu hồi.",
     })
 
 

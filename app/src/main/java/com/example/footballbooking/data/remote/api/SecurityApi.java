@@ -39,6 +39,10 @@ public interface SecurityApi {
     @POST("security/otp/password-reset/confirm")
     Call<SimpleOkResponse> confirmPasswordReset(@Body PasswordResetConfirmRequest request);
 
+    @POST("security/password/change")
+    Call<SimpleOkResponse> changePassword(@Header("Authorization") String authorization,
+                                          @Body ChangePasswordRequest request);
+
     // ===== 3.3 + 3.2 TOTP 2FA (RFC 6238 + AES-256-GCM) =====
     @POST("security/totp/setup")
     Call<TotpSetupResponse> setupTotp(@Header("Authorization") String authorization);
@@ -136,6 +140,15 @@ public interface SecurityApi {
 
         public PasswordResetConfirmRequest(String resetToken, String newPassword) {
             this.resetToken = resetToken;
+            this.newPassword = newPassword;
+        }
+    }
+
+    @Keep
+    class ChangePasswordRequest {
+        @SerializedName("newPassword") public final String newPassword;
+
+        public ChangePasswordRequest(String newPassword) {
             this.newPassword = newPassword;
         }
     }
