@@ -233,6 +233,16 @@
                 android:text="available" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <!-- Quản lý khung giờ & giá từng slot (hiển thị khi chỉnh sửa sân) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_manage_slots"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="🕒 Cấu hình khung giờ &amp; Giá từng slot"
+            android:visibility="gone" />
+
         <!-- Upload progress -->
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/progress_upload"

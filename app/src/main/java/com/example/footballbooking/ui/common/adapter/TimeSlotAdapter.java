@@ -14,6 +14,8 @@ import com.example.footballbooking.R;
 import com.example.footballbooking.data.model.TimeSlot;
 import com.example.footballbooking.databinding.ItemTimeSlotBinding;
 
+import java.text.NumberFormat;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -27,6 +29,7 @@ public class TimeSlotAdapter extends ListAdapter<TimeSlot, TimeSlotAdapter.SlotV
     }
 
     private final OnSlotClickListener listener;
+    private final NumberFormat currencyFmt = NumberFormat.getNumberInstance(new Locale("vi", "VN"));
     private String selectedSlotId = null; // ID slot đang được chọn
 
     private static final DiffUtil.ItemCallback<TimeSlot> DIFF_CALLBACK =
@@ -42,6 +45,7 @@ public class TimeSlotAdapter extends ListAdapter<TimeSlot, TimeSlotAdapter.SlotV
                             && o.isActive() == n.isActive()
                             && o.isPeakHour() == n.isPeakHour()
                             && o.getSurcharge() == n.getSurcharge()
+                            && Objects.equals(o.getPrice(), n.getPrice())
                             && o.isAvailable() == n.isAvailable()
                             && Objects.equals(o.getStatus(), n.getStatus());
                 }
@@ -79,7 +83,7 @@ public class TimeSlotAdapter extends ListAdapter<TimeSlot, TimeSlotAdapter.SlotV
 
     @Override
     public void onBindViewHolder(@NonNull SlotViewHolder holder, int position) {
-        holder.bind(getItem(position), listener, selectedSlotId);
+        holder.bind(getItem(position), listener, selectedSlotId, currencyFmt);
     }
 
     static class SlotViewHolder extends RecyclerView.ViewHolder {
@@ -90,10 +94,20 @@ public class TimeSlotAdapter extends ListAdapter<TimeSlot, TimeSlotAdapter.SlotV
             this.b = binding;
         }
 
-        void bind(TimeSlot slot, OnSlotClickListener listener, String selectedSlotId) {
+        void bind(TimeSlot slot, OnSlotClickListener listener, String selectedSlotId,
+                  NumberFormat currencyFmt) {
             android.content.Context ctx = b.getRoot().getContext();
             b.tvSlotTime.setText(slot.getStartTime() + " - " + slot.getEndTime());
             b.tvPeakBadge.setVisibility(slot.isPeakHour() ? View.VISIBLE : View.GONE);
+            if (slot.hasCustomPrice()) {
+                b.tvSlotPrice.setVisibility(View.VISIBLE);
+                b.tvSlotPrice.setText(currencyFmt.format(Math.round(slot.getPrice())) + "đ");
+            } else if (slot.isPeakHour() && slot.getSurcharge() > 0) {
+                b.tvSlotPrice.setVisibility(View.VISIBLE);
+                b.tvSlotPrice.setText("+" + currencyFmt.format(Math.round(slot.getSurcharge())) + "đ");
+            } else {
+                b.tvSlotPrice.setVisibility(View.GONE);
+            }
 
             boolean isBooked = slot.isBooked()
                     || "booked".equalsIgnoreCase(slot.getStatus())

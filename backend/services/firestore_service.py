@@ -98,6 +98,20 @@ def get_active_services() -> list[dict[str, Any]]:
     return results
 
 
+def _valid_slot_time_range(start_time: Any, end_time: Any) -> bool:
+    if not isinstance(start_time, str) or not isinstance(end_time, str):
+        return False
+    try:
+        s_h, s_m = map(int, start_time.split(":"))
+        e_h, e_m = map(int, end_time.split(":"))
+    except ValueError:
+        return False
+    if not (0 <= s_h <= 23 and 0 <= s_m <= 59 and 0 <= e_h <= 23 and 0 <= e_m <= 59):
+        return False
+    diff = (e_h * 60 + e_m) - (s_h * 60 + s_m)
+    return 30 <= diff <= 240
+
+
 def get_slots(pitch_id: str, booking_date: str) -> list[dict[str, Any]]:
     db = get_db()
     pitch = db.collection("pitches").document(pitch_id).get().to_dict() or {}
@@ -110,12 +124,18 @@ def get_slots(pitch_id: str, booking_date: str) -> list[dict[str, Any]]:
     for document in snapshots:
         has_configured_slots = True
         data = document.to_dict() or {}
-        fixed = next((item for item in DEFAULT_SLOTS if item["slotId"] == document.id), None)
-        if fixed and data.get("isActive", False) \
-                and data.get("startTime") == fixed["startTime"] \
-                and data.get("endTime") == fixed["endTime"]:
-            slots.append({**fixed, **data, "slotId": document.id,
-                          "startTime": fixed["startTime"], "endTime": fixed["endTime"]})
+        if data.get("isActive", False) and _valid_slot_time_range(
+            data.get("startTime"), data.get("endTime")
+        ):
+            slot_item = {
+                **data,
+                "slotId": document.id,
+                "startTime": data["startTime"],
+                "endTime": data["endTime"],
+            }
+            if "price" in data and data["price"] is not None:
+                slot_item["price"] = float(data["price"])
+            slots.append(slot_item)
     if not has_configured_slots and pitch.get("useDefaultSlots", False):
         slots = [dict(slot) for slot in DEFAULT_SLOTS]
 
@@ -242,15 +262,20 @@ def create_booking_transactionally(uid: str, pending: dict[str, Any]) -> dict[st
         if pitch.get("bookingPolicyVersion") != 2:
             raise BookingValidationError("Lịch sân đang chờ kiểm tra dữ liệu. Vui lòng thử lại sau.")
 
-        slot = slot_snapshot.to_dict() if slot_snapshot.exists else next(
-            (item for item in DEFAULT_SLOTS if item["slotId"] == slot_id), None
-        )
-        if not slot or (not slot_snapshot.exists and not pitch.get("useDefaultSlots", False)) or (slot_snapshot.exists and not slot.get("isActive", False)):
-            raise BookingValidationError("Slot không còn tồn tại hoặc đã bị tắt.")
-        fixed_slot = next((item for item in DEFAULT_SLOTS if item["slotId"] == slot_id), None)
-        if not fixed_slot or slot.get("startTime") != fixed_slot["startTime"] or slot.get("endTime") != fixed_slot["endTime"]:
-            raise BookingValidationError("Slot phải thuộc lịch cố định 90 phút.")
-        if pending["startTime"] != fixed_slot["startTime"] or pending["endTime"] != fixed_slot["endTime"]:
+        if slot_snapshot.exists:
+            slot = slot_snapshot.to_dict() or {}
+            if not slot.get("isActive", False):
+                raise BookingValidationError("Slot không còn tồn tại hoặc đã bị tắt.")
+            if not _valid_slot_time_range(slot.get("startTime"), slot.get("endTime")):
+                raise BookingValidationError("Khung giờ của sân không hợp lệ (30–240 phút).")
+        else:
+            if not pitch.get("useDefaultSlots", False):
+                raise BookingValidationError("Slot không còn tồn tại hoặc đã bị tắt.")
+            slot = next((item for item in DEFAULT_SLOTS if item["slotId"] == slot_id), None)
+            if not slot:
+                raise BookingValidationError("Slot không còn tồn tại hoặc đã bị tắt.")
+
+        if pending["startTime"] != slot["startTime"] or pending["endTime"] != slot["endTime"]:
             raise BookingValidationError("Thông tin slot đã thay đổi. Hãy gửi yêu cầu đặt lại.")
 
         availability = availability_snapshot.to_dict() if availability_snapshot.exists else {}
@@ -276,8 +301,12 @@ def create_booking_transactionally(uid: str, pending: dict[str, Any]) -> dict[st
                 "price": float(service.get("price", 0) or 0),
             })
 
-        base_price = float(pitch.get("basePrice", 0) or 0)
-        surcharge = float(slot.get("surcharge", 0) or 0) if slot.get("isPeakHour", False) else 0.0
+        if slot_snapshot.exists and slot.get("price") is not None:
+            base_price = float(slot["price"])
+            surcharge = 0.0
+        else:
+            base_price = float(pitch.get("basePrice", 0) or 0)
+            surcharge = float(slot.get("surcharge", 0) or 0) if slot.get("isPeakHour", False) else 0.0
         service_total = sum(service["price"] for service in current_services)
         total_amount = base_price + surcharge + service_total
         if not all(math.isfinite(value) and value >= 0 for value in [base_price, surcharge, service_total, total_amount, *(s["price"] for s in current_services)]):

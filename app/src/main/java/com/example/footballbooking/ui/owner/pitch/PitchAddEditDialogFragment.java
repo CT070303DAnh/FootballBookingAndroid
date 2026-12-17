@@ -165,8 +165,10 @@ public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implem
             }
 
             setAmenityChips(editingPitch.getAmenities());
+            binding.btnManageSlots.setVisibility(View.VISIBLE);
         } else {
             binding.etPitchPrice.setText("200000");
+            binding.btnManageSlots.setVisibility(View.GONE);
         }
     }
 
@@ -181,6 +183,13 @@ public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implem
         binding.btnGetLocation.setOnClickListener(v -> checkPermissionAndGetLocation());
         binding.btnCancel.setOnClickListener(v -> dismiss());
         binding.btnSave.setOnClickListener(v -> savePitch());
+        binding.btnManageSlots.setOnClickListener(v -> {
+            if (editingPitch != null && editingPitch.getPitchId() != null) {
+                PitchTimeSlotsDialogFragment.newInstance(
+                        editingPitch.getPitchId(), editingPitch.getName())
+                        .show(getParentFragmentManager(), "PitchTimeSlots");
+            }
+        });
 
         binding.btnSearchAddress.setOnClickListener(v -> {
             String address = binding.etPitchAddress.getText() != null ? binding.etPitchAddress.getText().toString().trim() : "";

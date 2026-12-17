@@ -110,10 +110,16 @@ public class BookingViewModel extends ViewModel {
     public String getFormattedTotal() { return currencyFormatter.format((long) totalAmount) + "đ"; }
 
     public double getBasePrice() {
+        if (selectedSlot != null && selectedSlot.hasCustomPrice()) {
+            return selectedSlot.getPrice();
+        }
         return selectedPitch != null ? selectedPitch.getBasePrice() : 0;
     }
 
     public double getSurcharge() {
+        if (selectedSlot != null && selectedSlot.hasCustomPrice()) {
+            return 0;
+        }
         return (selectedSlot != null && selectedSlot.isPeakHour()) ? selectedSlot.getSurcharge() : 0;
     }
 
@@ -357,8 +363,8 @@ public class BookingViewModel extends ViewModel {
             return;
         }
 
-        double basePrice  = selectedPitch.getBasePrice();
-        double surcharge  = selectedSlot.isPeakHour() ? selectedSlot.getSurcharge() : 0;
+        double basePrice  = getBasePrice();
+        double surcharge  = getSurcharge();
         double serviceTotal = 0;
         for (Service s : selectedServices) serviceTotal += s.getPrice();
 
@@ -396,8 +402,8 @@ public class BookingViewModel extends ViewModel {
             booking.setPitchName(selectedPitch.getName());
             booking.setPitchAddress(selectedPitch.getAddress());
             booking.setPitchType(selectedPitch.getType());
-            booking.setBasePrice(selectedPitch.getBasePrice());
         }
+        booking.setBasePrice(getBasePrice());
 
         // Booking info
         booking.setBookingDate(selectedDate);
@@ -422,8 +428,7 @@ public class BookingViewModel extends ViewModel {
         booking.setTotalServicePrice(totalServicePrice);
 
         // Pricing
-        double surcharge = (selectedSlot != null && selectedSlot.isPeakHour()) ? selectedSlot.getSurcharge() : 0;
-        booking.setSurcharge(surcharge);
+        booking.setSurcharge(getSurcharge());
         booking.setTotalAmount(totalAmount);
 
         // Payment Method & Note

@@ -383,4 +383,97 @@ public class OwnerRepository {
         detachPitchListener();
         detachBookingListener();
     }
+
+    // ============================================================
+    // TIME SLOTS & PER-SLOT PRICING MANAGEMENT (via trusted Backend)
+    // ============================================================
+
+    public void loadPitchTimeSlots(
+            String pitchId,
+            MutableLiveData<Resource<com.example.footballbooking.data.remote.api.OwnerPitchApi.TimeSlotsResponse>> result) {
+        if (pitchId == null || pitchId.trim().isEmpty()) {
+            result.setValue(Resource.error("ID sân không hợp lệ", null));
+            return;
+        }
+        withOwnerBearer(false,
+                bearer -> com.example.footballbooking.data.remote.RetrofitClient.getInstance()
+                        .getOwnerPitchApi().getTimeSlots(bearer, pitchId),
+                result);
+    }
+
+    public void savePitchTimeSlots(
+            String pitchId,
+            List<com.example.footballbooking.data.remote.api.OwnerPitchApi.SlotItemPayload> slots,
+            MutableLiveData<Resource<com.example.footballbooking.data.remote.api.OwnerPitchApi.UpdateTimeSlotsResponse>> result) {
+        if (pitchId == null || pitchId.trim().isEmpty() || slots == null || slots.isEmpty()) {
+            result.setValue(Resource.error("Danh sách khung giờ không hợp lệ", null));
+            return;
+        }
+        com.example.footballbooking.data.remote.api.OwnerPitchApi.UpdateTimeSlotsRequest request =
+                new com.example.footballbooking.data.remote.api.OwnerPitchApi.UpdateTimeSlotsRequest(slots);
+        withOwnerBearer(false,
+                bearer -> com.example.footballbooking.data.remote.RetrofitClient.getInstance()
+                        .getOwnerPitchApi().updateTimeSlots(bearer, pitchId, request),
+                result);
+    }
+
+    private interface OwnerCallFactory<T> {
+        retrofit2.Call<T> create(String bearer);
+    }
+
+    private <T> void withOwnerBearer(boolean forceRefresh,
+                                     OwnerCallFactory<T> factory,
+                                     MutableLiveData<Resource<T>> result) {
+        if (!forceRefresh) {
+            result.setValue(Resource.loading(null));
+        }
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null) {
+            result.setValue(Resource.error("Vui lòng đăng nhập lại", null));
+            return;
+        }
+        user.getIdToken(forceRefresh).addOnCompleteListener(task -> {
+            if (!task.isSuccessful() || task.getResult() == null
+                    || task.getResult().getToken() == null) {
+                result.setValue(Resource.error("Không xác thực được tài khoản chủ sân", null));
+                return;
+            }
+            String bearer = "Bearer " + task.getResult().getToken();
+            factory.create(bearer).enqueue(new retrofit2.Callback<T>() {
+                @Override
+                public void onResponse(retrofit2.Call<T> call, retrofit2.Response<T> response) {
+                    if (response.code() == 401 && !forceRefresh) {
+                        withOwnerBearer(true, factory, result);
+                        return;
+                    }
+                    if (response.isSuccessful() && response.body() != null) {
+                        result.setValue(Resource.success(response.body()));
+                        return;
+                    }
+                    result.setValue(Resource.error(extractErrorDetail(response), null));
+                }
+
+                @Override
+                public void onFailure(retrofit2.Call<T> call, Throwable t) {
+                    result.setValue(Resource.error("Không kết nối được máy chủ: " + t.getMessage(), null));
+                }
+            });
+        });
+    }
+
+    private String extractErrorDetail(retrofit2.Response<?> response) {
+        String message = "Thao tác thất bại (HTTP " + response.code() + ")";
+        if (response.errorBody() != null) {
+            try {
+                com.google.gson.JsonObject obj = com.google.gson.JsonParser
+                        .parseString(response.errorBody().string()).getAsJsonObject();
+                if (obj.has("detail") && obj.get("detail").isJsonPrimitive()) {
+                    message = obj.get("detail").getAsString();
+                }
+            } catch (Exception ignored) {
+                // Keep safe fallback message.
+            }
+        }
+        return message;
+    }
 }

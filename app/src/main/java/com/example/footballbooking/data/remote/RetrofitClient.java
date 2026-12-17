@@ -4,6 +4,7 @@ import com.example.footballbooking.data.remote.api.WeatherApiService;
 import com.example.footballbooking.data.remote.api.PaymentApi;
 import com.example.footballbooking.data.remote.api.ReviewApi;
 import com.example.footballbooking.data.remote.api.AdminUserApi;
+import com.example.footballbooking.data.remote.api.OwnerPitchApi;
 import com.example.footballbooking.data.remote.api.SecurityApi;
 import com.example.footballbooking.utils.Constants;
 
@@ -38,6 +39,7 @@ public class RetrofitClient {
     private final ReviewApi reviewApi;
     private final AdminUserApi adminUserApi;
     private final SecurityApi securityApi;
+    private final OwnerPitchApi ownerPitchApi;
 
     private RetrofitClient() {
         // Logging interceptor (chỉ log mức BASIC ở debug, ẩn Authorization, tắt hẳn ở release)
@@ -106,6 +108,12 @@ public class RetrofitClient {
                 .client(paymentHttpClient)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build().create(SecurityApi.class);
+
+        ownerPitchApi = new Retrofit.Builder()
+                .baseUrl(com.example.footballbooking.BuildConfig.PAYMENT_BASE_URL)
+                .client(paymentHttpClient)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build().create(OwnerPitchApi.class);
     }
 
     public static synchronized RetrofitClient getInstance() {
@@ -124,6 +132,8 @@ public class RetrofitClient {
     public AdminUserApi getAdminUserApi() { return adminUserApi; }
 
     public SecurityApi getSecurityApi() { return securityApi; }
+
+    public OwnerPitchApi getOwnerPitchApi() { return ownerPitchApi; }
 
     OkHttpClient getWeatherHttpClient() {
         return weatherHttpClient;

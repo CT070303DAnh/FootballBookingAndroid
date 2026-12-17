@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel;
 import com.example.footballbooking.data.model.Booking;
 import com.example.footballbooking.data.model.Pitch;
 import com.example.footballbooking.data.model.User;
+import com.example.footballbooking.data.remote.api.OwnerPitchApi;
 import com.example.footballbooking.data.repository.OwnerRepository;
 import com.example.footballbooking.utils.Constants;
 import com.example.footballbooking.utils.Resource;
@@ -43,6 +44,8 @@ public class OwnerViewModel extends ViewModel {
     private final MutableLiveData<Resource<Boolean>>       actionResult   = new MutableLiveData<>();
     private final MutableLiveData<Resource<String>>        uploadResult   = new MutableLiveData<>();
     private final MutableLiveData<Resource<Pitch>>         pitchCreateResult = new MutableLiveData<>();
+    private final MutableLiveData<Resource<OwnerPitchApi.TimeSlotsResponse>> pitchSlotsResult = new MutableLiveData<>();
+    private final MutableLiveData<Resource<OwnerPitchApi.UpdateTimeSlotsResponse>> savePitchSlotsResult = new MutableLiveData<>();
 
     private String currentReportMonth;
 
@@ -79,6 +82,8 @@ public class OwnerViewModel extends ViewModel {
     public MutableLiveData<Resource<Boolean>>        getActionResult()     { return actionResult; }
     public MutableLiveData<Resource<String>>         getUploadResult()     { return uploadResult; }
     public MutableLiveData<Resource<Pitch>>          getPitchCreateResult(){ return pitchCreateResult; }
+    public MutableLiveData<Resource<OwnerPitchApi.TimeSlotsResponse>> getPitchSlotsResult() { return pitchSlotsResult; }
+    public MutableLiveData<Resource<OwnerPitchApi.UpdateTimeSlotsResponse>> getSavePitchSlotsResult() { return savePitchSlotsResult; }
     public String getCurrentReportMonth()                                  { return currentReportMonth; }
 
     // ============================================================
@@ -111,6 +116,18 @@ public class OwnerViewModel extends ViewModel {
 
     public void uploadPitchImage(String pitchId, Uri imageUri) {
         ownerRepository.uploadPitchImage(pitchId, imageUri, uploadResult);
+    }
+
+    public void loadPitchTimeSlots(String pitchId) {
+        ownerRepository.loadPitchTimeSlots(pitchId, pitchSlotsResult);
+    }
+
+    public void savePitchTimeSlots(String pitchId, List<OwnerPitchApi.SlotItemPayload> slots) {
+        ownerRepository.savePitchTimeSlots(pitchId, slots, savePitchSlotsResult);
+    }
+
+    public void clearSavePitchSlotsResult() {
+        savePitchSlotsResult.setValue(null);
     }
 
     // ============================================================

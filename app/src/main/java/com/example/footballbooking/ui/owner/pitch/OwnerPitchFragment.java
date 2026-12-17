@@ -148,6 +148,13 @@ public class OwnerPitchFragment extends Fragment
     }
 
     @Override
+    public void onManageSlots(Pitch pitch) {
+        if (pitch == null || pitch.getPitchId() == null) return;
+        PitchTimeSlotsDialogFragment.newInstance(pitch.getPitchId(), pitch.getName())
+                .show(getChildFragmentManager(), "PitchTimeSlots");
+    }
+
+    @Override
     public void onDelete(Pitch pitch) {
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Đóng sân?")

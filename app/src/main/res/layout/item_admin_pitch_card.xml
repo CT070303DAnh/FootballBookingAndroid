@@ -103,6 +103,15 @@
             android:orientation="vertical">
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_admin_pitch_slots"
+                style="@style/Widget.Material3.Button.IconButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:contentDescription="Khung giờ và giá sân"
+                app:icon="@android:drawable/ic_menu_recent_history"
+                app:iconTint="@color/accent" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_admin_edit_pitch"
                 style="@style/Widget.Material3.Button.IconButton"
                 android:layout_width="40dp"

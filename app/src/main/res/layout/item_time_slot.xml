@@ -31,6 +31,19 @@
             android:gravity="center"
             tools:text="18:00 - 19:30" />
 
+        <!-- Giá riêng của slot (nếu có) -->
+        <TextView
+            android:id="@+id/tv_slot_price"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/accent"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:layout_marginTop="2dp"
+            android:visibility="gone"
+            tools:text="250.000đ"
+            tools:visibility="visible" />
+
         <!-- Badge giờ cao điểm -->
         <TextView
             android:id="@+id/tv_peak_badge"

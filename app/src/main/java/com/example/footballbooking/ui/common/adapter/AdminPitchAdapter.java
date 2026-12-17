@@ -28,6 +28,7 @@ public class AdminPitchAdapter
     public interface OnAdminPitchActionListener {
         void onEdit(Pitch pitch);
         void onDelete(Pitch pitch);
+        default void onManageSlots(Pitch pitch) {}
     }
 
     private final OnAdminPitchActionListener listener;
@@ -125,6 +126,7 @@ public class AdminPitchAdapter
                     .centerCrop()
                     .into(b.ivAdminPitchThumb);
 
+            b.btnAdminPitchSlots.setOnClickListener(v -> listener.onManageSlots(pitch));
             b.btnAdminEditPitch.setOnClickListener(v -> listener.onEdit(pitch));
             b.btnAdminDeletePitch.setOnClickListener(v -> listener.onDelete(pitch));
         }

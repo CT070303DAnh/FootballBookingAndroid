@@ -121,6 +121,7 @@ public class BookingRepository {
                 }
             }
             if (slot == null || !slot.isActive()
+                    || !TimeSlot.isValidTimeRange(slot.getStartTime(), slot.getEndTime())
                     || !slot.getStartTime().equals(booking.getStartTime())
                     || !slot.getEndTime().equals(booking.getEndTime())) {
                 throw new IllegalStateException("Khung giờ đã thay đổi. Vui lòng chọn lại");
@@ -142,10 +143,15 @@ public class BookingRepository {
                 }
                 serviceTotal += price;
             }
-            double surcharge = slot.isPeakHour() ? slot.getSurcharge() : 0;
-            double total = currentPitch.getBasePrice() + surcharge + serviceTotal;
-            if (!Double.isFinite(total) || currentPitch.getBasePrice() < 0 || surcharge < 0
-                    || booking.getBasePrice() != currentPitch.getBasePrice()
+            double expectedBasePrice = slot.hasCustomPrice()
+                    ? slot.getPrice()
+                    : currentPitch.getBasePrice();
+            double surcharge = slot.hasCustomPrice()
+                    ? 0
+                    : (slot.isPeakHour() ? slot.getSurcharge() : 0);
+            double total = expectedBasePrice + surcharge + serviceTotal;
+            if (!Double.isFinite(total) || expectedBasePrice < 0 || surcharge < 0
+                    || booking.getBasePrice() != expectedBasePrice
                     || booking.getSurcharge() != surcharge || booking.getTotalServicePrice() != serviceTotal
                     || booking.getTotalAmount() != total) {
                 throw new IllegalStateException("Giá đã thay đổi. Vui lòng tải lại trước khi xác nhận");
@@ -383,33 +389,29 @@ public class BookingRepository {
            .get()
            .addOnSuccessListener(slotsSnapshot -> {
                if (generation != slotsGeneration) return;
-               // Luôn dùng catalog slot cố định 90 phút. Dữ liệu Firestore chỉ
-               // được phép bật/tắt từng slot và thay surcharge, không được đổi
-               // start/end hoặc tạo khung giờ ngoài catalog.
+               // Nếu sân có cấu hình timeSlots riêng thì đọc toàn bộ slot active hợp lệ (cho phép độ dài & giá tùy biến);
+               // nếu chưa có thì fallback về bộ khung giờ chuẩn.
                List<TimeSlot> slots = new java.util.ArrayList<>();
                List<TimeSlot> fixedSlots = getDefaultTimeSlots();
                if (slotsSnapshot == null || slotsSnapshot.isEmpty()) {
                    slots = fixedSlots;
                } else {
-                   for (TimeSlot fixedSlot : fixedSlots) {
-                       com.google.firebase.firestore.DocumentSnapshot doc = null;
-                       for (com.google.firebase.firestore.DocumentSnapshot candidate : slotsSnapshot) {
-                           if (fixedSlot.getSlotId().equals(candidate.getId())) {
-                               doc = candidate;
-                               break;
-                           }
-                       }
-                       if (doc == null || !Boolean.TRUE.equals(doc.getBoolean("isActive"))) continue;
+                   for (com.google.firebase.firestore.DocumentSnapshot doc : slotsSnapshot) {
+                       if (!Boolean.TRUE.equals(doc.getBoolean("isActive"))) continue;
                        String start = doc.getString("startTime");
                        String end = doc.getString("endTime");
-                       if (!fixedSlot.getStartTime().equals(start) || !fixedSlot.getEndTime().equals(end)) continue;
+                       if (!TimeSlot.isValidTimeRange(start, end)) continue;
 
                        TimeSlot configured = doc.toObject(TimeSlot.class);
-                       if (configured == null) configured = fixedSlot;
-                       configured.setSlotId(fixedSlot.getSlotId());
-                       configured.setStartTime(fixedSlot.getStartTime());
-                       configured.setEndTime(fixedSlot.getEndTime());
-                       if (!doc.contains("surcharge")) configured.setSurcharge(fixedSlot.getSurcharge());
+                       if (configured == null) configured = new TimeSlot();
+                       configured.setSlotId(doc.getId());
+                       configured.setStartTime(start);
+                       configured.setEndTime(end);
+                       configured.setActive(true);
+                       Double customPrice = doc.getDouble("price");
+                       if (customPrice != null && Double.isFinite(customPrice) && customPrice >= 0) {
+                           configured.setPrice(customPrice);
+                       }
                        slots.add(configured);
                    }
                }
@@ -473,6 +475,8 @@ public class BookingRepository {
                                          baseSlot.isPeakHour(),
                                          baseSlot.getSurcharge()
                                  );
+                                 slot.setPrice(baseSlot.getPrice());
+                                 slot.setDurationMinutes(baseSlot.getDurationMinutes());
                                  slot.setActive(baseSlot.isActive());
 
                                  boolean isBooked = (slot.getSlotId() != null && bookedSlotIds.contains(slot.getSlotId().trim()))

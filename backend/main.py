@@ -12,6 +12,7 @@ from api.reviews import router as reviews_router
 from api.cash import router as cash_router
 from api.admin_users import router as admin_users_router
 from api.security import router as security_router
+from api.owner_slots import router as owner_slots_router
 from services.payos_service import PaymentError, Settings as PayOSSettings, close_payos_clients
 from services.recaptcha_service import close_recaptcha_clients
 from services.runtime_tuning import configure_anyio_threadpool
@@ -51,6 +52,7 @@ app.include_router(reviews_router)
 app.include_router(cash_router)
 app.include_router(admin_users_router)
 app.include_router(security_router)
+app.include_router(owner_slots_router)
 
 
 @app.get("/health")

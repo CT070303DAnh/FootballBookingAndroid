@@ -350,12 +350,16 @@ service cloud.firestore {
       }.get(id, ['', '', -1]);
     }
 
-    function isFixedNinetyMinutes(start, end) {
-      let s = start.split(':');
-      let e = end.split(':');
+    function hhmmToMinutes(t) {
+      let parts = t.split(':');
+      return int(parts[0]) * 60 + int(parts[1]);
+    }
+
+    function isValidSlotTimeRange(start, end) {
       return start.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
         && end.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
-        && int(e[0]) * 60 + int(e[1]) == int(s[0]) * 60 + int(s[1]) + 90;
+        && hhmmToMinutes(end) - hhmmToMinutes(start) >= 30
+        && hhmmToMinutes(end) - hhmmToMinutes(start) <= 240;
     }
 
     function validSlot(b) {
@@ -367,15 +371,19 @@ service cloud.firestore {
         'surcharge': fallback[2], 'isPeakHour': true,
         'isActive': fallback[2] >= 0
       };
+      let hasCustomPrice = configured && ('price' in slot) && (slot.price is number);
+      let expectedSurcharge = hasCustomPrice
+        ? 0
+        : (slot.get('isPeakHour', false) ? slot.surcharge : 0);
       return slot.get('isActive', false) == true
         && (configured
-            ? isFixedNinetyMinutes(slot.startTime, slot.endTime)
+            ? isValidSlotTimeRange(slot.startTime, slot.endTime)
             : fallback[0] != '' && fallback[1] != '')
         && b.startTime == slot.startTime
         && b.endTime == slot.endTime
         && (configured
             || get(/databases/$(database)/documents/pitches/$(b.pitchId)).data.get('useDefaultSlots', false))
-        && b.surcharge == (slot.get('isPeakHour', false) ? slot.surcharge : 0)
+        && b.surcharge == expectedSurcharge
         && b.surcharge >= 0;
     }
 
@@ -394,6 +402,13 @@ service cloud.firestore {
       return services.size() > i ? catalogServicePrice(services[i]) : 0;
     }
 
+    function slotBasePrice(b, p) {
+      let path = /databases/$(database)/documents/pitches/$(b.pitchId)/timeSlots/$(b.slotId);
+      let configured = exists(path);
+      let s = configured ? get(path).data : {};
+      return configured && ('price' in s) && (s.price is number) ? s.price : p.basePrice;
+    }
+
     function validPrices(b) {
       let p = get(/databases/$(database)/documents/pitches/$(b.pitchId)).data;
       let a = servicePrice(b.services, 0);
@@ -409,7 +424,7 @@ service cloud.firestore {
         && b.pitchAddress == p.address
         && b.pitchType == p.type
         && b.basePrice is number && b.basePrice >= 0
-        && b.basePrice == p.basePrice
+        && b.basePrice == slotBasePrice(b, p)
         && a >= 0 && c >= 0 && d >= 0 && e >= 0 && f >= 0
         && b.totalServicePrice == a + c + d + e + f
         && b.totalAmount == b.basePrice + b.surcharge + b.totalServicePrice;
