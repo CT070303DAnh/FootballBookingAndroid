@@ -3,6 +3,8 @@ package com.example.footballbooking.ui.owner.pitch;
 import android.app.Dialog;
 import android.app.TimePickerDialog;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -41,6 +43,7 @@ public class PitchTimeSlotsDialogFragment extends BottomSheetDialogFragment {
 
     private static final String ARG_PITCH_ID = "PITCH_ID";
     private static final String ARG_PITCH_NAME = "PITCH_NAME";
+    private static final int MAX_SLOTS_PER_PITCH = 48;
 
     private DialogPitchTimeSlotsBinding binding;
     private OwnerViewModel ownerViewModel;
@@ -49,8 +52,9 @@ public class PitchTimeSlotsDialogFragment extends BottomSheetDialogFragment {
     private String pitchId;
     private String pitchName;
     private double pitchBasePrice = 200000;
-    private int genOpenMinutes = 6 * 60;
-    private int genCloseMinutes = 22 * 60;
+    private int genOpenMinutes = 0;
+    private int genCloseMinutes = OwnerTimeSlotAdapter.END_OF_DAY_MINUTES;
+    private boolean updatingDurationField;
     private final List<String> lockedSlotIds = new ArrayList<>();
 
     public static PitchTimeSlotsDialogFragment newInstance(@NonNull String pitchId, @Nullable String pitchName) {
@@ -109,25 +113,61 @@ public class PitchTimeSlotsDialogFragment extends BottomSheetDialogFragment {
 
     private void setupGeneratorControls() {
         updateGenTimeLabels();
+        binding.btnPreset24h.setOnClickListener(v -> {
+            genOpenMinutes = 0;
+            genCloseMinutes = OwnerTimeSlotAdapter.END_OF_DAY_MINUTES;
+            updateGenTimeLabels();
+        });
         binding.btnGenOpen.setOnClickListener(v ->
                 new TimePickerDialog(requireContext(), (p, h, m) -> {
                     genOpenMinutes = h * 60 + m;
                     updateGenTimeLabels();
                 }, genOpenMinutes / 60, genOpenMinutes % 60, true).show());
 
-        binding.btnGenClose.setOnClickListener(v ->
-                new TimePickerDialog(requireContext(), (p, h, m) -> {
-                    genCloseMinutes = h * 60 + m;
-                    updateGenTimeLabels();
-                }, genCloseMinutes / 60, genCloseMinutes % 60, true).show());
+        binding.btnGenClose.setOnClickListener(v -> {
+            int initHour = genCloseMinutes >= OwnerTimeSlotAdapter.END_OF_DAY_MINUTES ? 0 : (genCloseMinutes / 60);
+            int initMin = genCloseMinutes >= OwnerTimeSlotAdapter.END_OF_DAY_MINUTES ? 0 : (genCloseMinutes % 60);
+            new TimePickerDialog(requireContext(), (p, h, m) -> {
+                // Chọn 00:00 làm giờ đóng cửa tương ứng 24:00 (cuối ngày).
+                genCloseMinutes = (h == 0 && m == 0)
+                        ? OwnerTimeSlotAdapter.END_OF_DAY_MINUTES
+                        : (h * 60 + m);
+                updateGenTimeLabels();
+            }, initHour, initMin, true).show();
+        });
 
         binding.chipGroupDuration.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            if (checkedIds.isEmpty()) return;
+            if (checkedIds.isEmpty() || updatingDurationField) return;
             int id = checkedIds.get(0);
-            if (id == R.id.chip_dur_45) binding.etGenDuration.setText("45");
-            else if (id == R.id.chip_dur_60) binding.etGenDuration.setText("60");
-            else if (id == R.id.chip_dur_90) binding.etGenDuration.setText("90");
-            else if (id == R.id.chip_dur_120) binding.etGenDuration.setText("120");
+            updatingDurationField = true;
+            if (id == R.id.chip_dur_90) {
+                binding.etGenDuration.setText("90");
+            } else if (id == R.id.chip_dur_120) {
+                binding.etGenDuration.setText("120");
+            } else if (id == R.id.chip_dur_60) {
+                binding.etGenDuration.setText("60");
+            } else if (id == R.id.chip_dur_custom) {
+                binding.etGenDuration.requestFocus();
+                if (binding.etGenDuration.getText() != null) {
+                    binding.etGenDuration.setSelection(binding.etGenDuration.getText().length());
+                }
+            }
+            updatingDurationField = false;
+        });
+
+        binding.etGenDuration.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (updatingDurationField || binding == null) return;
+                updatingDurationField = true;
+                String text = s == null ? "" : s.toString().trim();
+                if ("90".equals(text)) binding.chipGroupDuration.check(R.id.chip_dur_90);
+                else if ("120".equals(text)) binding.chipGroupDuration.check(R.id.chip_dur_120);
+                else if ("60".equals(text)) binding.chipGroupDuration.check(R.id.chip_dur_60);
+                else binding.chipGroupDuration.check(R.id.chip_dur_custom);
+                updatingDurationField = false;
+            }
         });
 
         binding.btnGenerateSlots.setOnClickListener(v -> {
@@ -169,7 +209,7 @@ public class PitchTimeSlotsDialogFragment extends BottomSheetDialogFragment {
                 if (resource.data.slots != null) {
                     for (OwnerPitchApi.SlotItem item : resource.data.slots) {
                         int s = OwnerTimeSlotAdapter.parseMinutes(item.startTime, 6 * 60);
-                        int e = OwnerTimeSlotAdapter.parseMinutes(item.endTime, s + 90);
+                        int e = OwnerTimeSlotAdapter.parseMinutes(item.endTime, s + 90, true);
                         editable.add(new OwnerTimeSlotAdapter.EditableSlot(
                                 item.slotId, s, e, Math.round(item.price), item.isPeakHour, item.isActive));
                     }
@@ -219,7 +259,7 @@ public class PitchTimeSlotsDialogFragment extends BottomSheetDialogFragment {
         int cursor = genOpenMinutes;
         int index = 1;
         Set<String> usedIds = new HashSet<>(lockedMap.keySet());
-        while (cursor + duration <= genCloseMinutes && generated.size() < 24) {
+        while (cursor + duration <= genCloseMinutes && generated.size() < MAX_SLOTS_PER_PITCH) {
             int end = cursor + duration;
             boolean overlapsLocked = false;
             for (OwnerTimeSlotAdapter.EditableSlot locked : lockedMap.values()) {
@@ -243,12 +283,19 @@ public class PitchTimeSlotsDialogFragment extends BottomSheetDialogFragment {
         generated.sort(Comparator.comparingInt(s -> s.startMinutes));
         binding.tvSlotsError.setVisibility(View.GONE);
         adapter.setData(generated, lockedSlotIds);
+        int remainder = genCloseMinutes - cursor;
+        if (remainder >= 30) {
+            Toast.makeText(requireContext(),
+                    "Đã tạo " + generated.size() + " khung (dư " + remainder
+                            + " phút cuối, bấm + Thêm để tự chỉnh)",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void appendNextSlot() {
         List<OwnerTimeSlotAdapter.EditableSlot> current = adapter.getItems();
-        if (current.size() >= 24) {
-            showInlineError("Mỗi sân hỗ trợ tối đa 24 khung giờ.");
+        if (current.size() >= MAX_SLOTS_PER_PITCH) {
+            showInlineError("Mỗi sân hỗ trợ tối đa " + MAX_SLOTS_PER_PITCH + " khung giờ.");
             return;
         }
         int duration = Math.max(30, Math.min(240, readGenDuration()));
@@ -256,8 +303,8 @@ public class PitchTimeSlotsDialogFragment extends BottomSheetDialogFragment {
         for (OwnerTimeSlotAdapter.EditableSlot s : current) {
             if (s.endMinutes > nextStart) nextStart = s.endMinutes;
         }
-        if (nextStart + duration > 23 * 60 + 59) {
-            nextStart = Math.max(0, 23 * 60 + 59 - duration);
+        if (nextStart + duration > OwnerTimeSlotAdapter.END_OF_DAY_MINUTES) {
+            nextStart = Math.max(0, OwnerTimeSlotAdapter.END_OF_DAY_MINUTES - duration);
         }
         String newId = "slot_" + UUID.randomUUID().toString().substring(0, 8);
         boolean peak = nextStart >= 17 * 60 && nextStart < 21 * 60;

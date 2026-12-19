@@ -47,10 +47,4 @@
         android:name="com.example.footballbooking.ui.customer.profile.ProfileFragment"
         android:label="Hồ sơ" />
 
-    <fragment
-        android:id="@+id/nav_profile"
-        android:name="com.example.footballbooking.ui.customer.profile.ProfileFragment"
-        android:label="Test" />
-
-
 </navigation>

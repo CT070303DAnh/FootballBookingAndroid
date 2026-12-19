@@ -72,8 +72,8 @@ public class TimeSlot {
     }
 
     public static int parseDurationMinutes(String start, String end) {
-        int s = parseHhmmMinutes(start);
-        int e = parseHhmmMinutes(end);
+        int s = parseHhmmMinutes(start, false);
+        int e = parseHhmmMinutes(end, true);
         return (s >= 0 && e > s) ? (e - s) : -1;
     }
 
@@ -82,8 +82,9 @@ public class TimeSlot {
         return diff >= 30 && diff <= 240;
     }
 
-    private static int parseHhmmMinutes(String value) {
+    private static int parseHhmmMinutes(String value, boolean allow2400) {
         if (value == null || value.length() != 5 || value.charAt(2) != ':') return -1;
+        if (allow2400 && "24:00".equals(value)) return 1440;
         try {
             int h = Integer.parseInt(value.substring(0, 2));
             int m = Integer.parseInt(value.substring(3, 5));

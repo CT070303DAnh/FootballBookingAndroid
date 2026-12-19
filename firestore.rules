@@ -357,7 +357,7 @@ service cloud.firestore {
 
     function isValidSlotTimeRange(start, end) {
       return start.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
-        && end.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && end.matches('^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$')
         && hhmmToMinutes(end) - hhmmToMinutes(start) >= 30
         && hhmmToMinutes(end) - hhmmToMinutes(start) <= 240;
     }
@@ -459,7 +459,7 @@ service cloud.firestore {
         && b.customerPhone is string
         && b.bookingDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && b.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
-        && b.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && b.endTime.matches('^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$')
         && b.startTime < b.endTime
         && startOfBooking(b) > request.time
         && b.services is list

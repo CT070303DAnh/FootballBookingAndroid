@@ -2,7 +2,7 @@ import os
 import math
 import hashlib
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -98,15 +98,27 @@ def get_active_services() -> list[dict[str, Any]]:
     return results
 
 
+def parse_booking_end_datetime(booking_date: str, end_time: str, tz: ZoneInfo) -> datetime:
+    """Parse YYYY-MM-DD + HH:mm (including 24:00 as next-day 00:00)."""
+    if end_time == "24:00":
+        return (datetime.strptime(booking_date, "%Y-%m-%d") + timedelta(days=1)).replace(tzinfo=tz)
+    return datetime.strptime(f"{booking_date} {end_time}", "%Y-%m-%d %H:%M").replace(tzinfo=tz)
+
+
 def _valid_slot_time_range(start_time: Any, end_time: Any) -> bool:
     if not isinstance(start_time, str) or not isinstance(end_time, str):
         return False
     try:
         s_h, s_m = map(int, start_time.split(":"))
-        e_h, e_m = map(int, end_time.split(":"))
+        if end_time == "24:00":
+            e_h, e_m = 24, 0
+        else:
+            e_h, e_m = map(int, end_time.split(":"))
     except ValueError:
         return False
-    if not (0 <= s_h <= 23 and 0 <= s_m <= 59 and 0 <= e_h <= 23 and 0 <= e_m <= 59):
+    if not (0 <= s_h <= 23 and 0 <= s_m <= 59):
+        return False
+    if not ((0 <= e_h <= 23 and 0 <= e_m <= 59) or (e_h == 24 and e_m == 0)):
         return False
     diff = (e_h * 60 + e_m) - (s_h * 60 + s_m)
     return 30 <= diff <= 240

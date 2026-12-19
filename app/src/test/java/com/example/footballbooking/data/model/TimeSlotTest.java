@@ -15,10 +15,13 @@ public class TimeSlotTest {
         assertTrue(TimeSlot.isValidTimeRange("17:30", "19:00"));   // 90m
         assertTrue(TimeSlot.isValidTimeRange("18:00", "20:00"));   // 120m
         assertTrue(TimeSlot.isValidTimeRange("18:00", "22:00"));   // 240m
+        assertTrue(TimeSlot.isValidTimeRange("22:30", "24:00"));   // 90m ending at midnight 24:00
+        assertTrue(TimeSlot.isValidTimeRange("23:00", "24:00"));   // 60m ending at midnight 24:00
 
         assertFalse(TimeSlot.isValidTimeRange("06:00", "06:20"));  // too short
         assertFalse(TimeSlot.isValidTimeRange("06:00", "10:30"));  // > 240m
         assertFalse(TimeSlot.isValidTimeRange("09:00", "08:00"));  // reversed
+        assertFalse(TimeSlot.isValidTimeRange("24:00", "24:00"));  // 24:00 invalid as startTime
         assertFalse(TimeSlot.isValidTimeRange("25:00", "26:00"));  // invalid HH
     }
 

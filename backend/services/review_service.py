@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from firebase_admin import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
-from services.firestore_service import get_db
+from services.firestore_service import get_db, parse_booking_end_datetime
 
 
 class ReviewError(Exception):
@@ -25,9 +25,7 @@ def _booking_end_time(booking: dict[str, Any]) -> datetime:
     if not booking_date or not end_time:
         raise ReviewError("Booking thiếu mốc thời gian kết thúc")
     try:
-        return datetime.strptime(
-            f"{booking_date} {end_time}", "%Y-%m-%d %H:%M"
-        ).replace(tzinfo=VIETNAM_TZ)
+        return parse_booking_end_datetime(booking_date, end_time, VIETNAM_TZ)
     except ValueError as exc:
         raise ReviewError("Mốc thời gian booking không hợp lệ") from exc
 

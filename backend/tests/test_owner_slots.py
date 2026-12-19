@@ -27,6 +27,9 @@ class _FakeQuery:
     def where(self, **_kw):
         return self
 
+    def limit(self, _n: int):
+        return self
+
     def stream(self):
         return iter(self._docs)
 
@@ -44,6 +47,8 @@ class _FakeTx:
 
     def get(self, target):
         if isinstance(target, _FakeSubCol):
+            raise ValueError("CollectionReference is not a Query; call .limit() before tx.get()")
+        if isinstance(target, _FakeQuery):
             return list(target.stream())
         return target.get()
 
@@ -81,6 +86,9 @@ class _FakeSubCol:
 
     def document(self, doc_id: str):
         return _FakeSubDocRef(self._bucket, doc_id)
+
+    def limit(self, n: int):
+        return _FakeQuery(self.stream()[:n])
 
     def stream(self):
         return [_FakeSnap(k, v) for k, v in self._bucket.items()]
@@ -273,6 +281,38 @@ class OwnerSlotsApiTest(unittest.TestCase):
                 },
             )
             self.assertEqual(r.status_code, 403)
+
+    def test_supports_24h_full_day_with_2400_end_and_48_slots(self):
+        from services.firestore_service import parse_booking_end_datetime
+        from zoneinfo import ZoneInfo
+
+        slots_48 = [
+            {
+                "slotId": f"s_{i}",
+                "startTime": f"{(i * 30) // 60:02d}:{(i * 30) % 60:02d}",
+                "endTime": "24:00" if i == 47 else f"{((i + 1) * 30) // 60:02d}:{((i + 1) * 30) % 60:02d}",
+                "price": 120000,
+                "isPeakHour": False,
+                "isActive": True,
+            }
+            for i in range(48)
+        ]
+        with patch.object(owner_slots, "get_db", lambda: self.db), \
+                patch.object(owner_slots, "get_user", lambda uid: self.owner_profile), \
+                patch.object(owner_slots, "verify_firebase_token", lambda tok, check_revoked=False: {"uid": "owner_1"}), \
+                patch.object(owner_slots.firestore, "transactional", side_effect=lambda fn: fn):
+            r = self.client.put(
+                "/owner/pitches/p1/time-slots",
+                headers={"Authorization": "Bearer ok-token"},
+                json={"slots": slots_48},
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["count"], 48)
+            self.assertEqual(self.db.time_slots["p1"]["s_47"]["endTime"], "24:00")
+            self.assertEqual(self.db.time_slots["p1"]["s_47"]["durationMinutes"], 30)
+
+        end_dt = parse_booking_end_datetime("2026-12-19", "24:00", ZoneInfo("Asia/Ho_Chi_Minh"))
+        self.assertEqual(end_dt.strftime("%Y-%m-%d %H:%M"), "2026-12-20 00:00")
 
 
 class CustomSlotBookingTransactionTest(unittest.TestCase):

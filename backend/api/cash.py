@@ -14,7 +14,7 @@ from firebase_admin import firestore
 
 from services import jwt_service
 from services.rate_limit import CASH_CONFIRM_BY_UID, auth_ip_guard
-from services.firestore_service import get_db, get_user, verify_firebase_token
+from services.firestore_service import get_db, get_user, parse_booking_end_datetime, verify_firebase_token
 
 router = APIRouter(prefix="/payments/cash", tags=["cash-payments"])
 VIETNAM_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -41,10 +41,11 @@ def owner_uid(_ip: None = Depends(auth_ip_guard), authorization: str | None = He
 
 def _booking_end(booking: dict[str, Any]) -> datetime:
     try:
-        return datetime.strptime(
-            f"{booking['bookingDate']} {booking['endTime']}",
-            "%Y-%m-%d %H:%M",
-        ).replace(tzinfo=VIETNAM_TZ)
+        return parse_booking_end_datetime(
+            booking["bookingDate"],
+            booking["endTime"],
+            VIETNAM_TZ,
+        )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("Mốc thời gian booking không hợp lệ") from exc
 

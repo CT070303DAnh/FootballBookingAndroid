@@ -33,12 +33,13 @@ router = APIRouter(prefix="/owner/pitches", tags=["owner-slots"])
 VIETNAM_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 PITCH_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 SLOT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-HHMM_RE = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])$")
+START_HHMM_RE = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])$")
+END_HHMM_RE = re.compile(r"^(?:([01][0-9]|2[0-3]):([0-5][0-9])|24:00)$")
 
 MIN_SLOT_MINUTES = 30
 MAX_SLOT_MINUTES = 240
 MAX_PRICE_VND = 10_000_000
-MAX_SLOTS_PER_PITCH = 24
+MAX_SLOTS_PER_PITCH = 48
 ACTIVE_BOOKING_STATUSES = {"pending", "approved"}
 
 
@@ -85,10 +86,14 @@ def _validate_pitch_id(pitch_id: str) -> str:
     return pitch_id
 
 
-def _parse_hhmm_minutes(value: str, label: str) -> int:
-    match = HHMM_RE.fullmatch((value or "").strip())
+def _parse_hhmm_minutes(value: str, label: str, *, allow_2400: bool = False) -> int:
+    text = (value or "").strip()
+    if allow_2400 and text == "24:00":
+        return 1440
+    match = START_HHMM_RE.fullmatch(text)
     if not match:
-        raise HTTPException(400, f"{label} không hợp lệ (định dạng HH:mm, 00:00-23:59)")
+        limit_label = "00:00-24:00" if allow_2400 else "00:00-23:59"
+        raise HTTPException(400, f"{label} không hợp lệ (định dạng HH:mm, {limit_label})")
     return int(match.group(1)) * 60 + int(match.group(2))
 
 
@@ -107,8 +112,8 @@ def validate_and_normalize_slots(slots: list[SlotConfigItem]) -> list[dict[str, 
 
         start_str = item.startTime.strip()
         end_str = item.endTime.strip()
-        start_min = _parse_hhmm_minutes(start_str, f"Giờ bắt đầu ({slot_id})")
-        end_min = _parse_hhmm_minutes(end_str, f"Giờ kết thúc ({slot_id})")
+        start_min = _parse_hhmm_minutes(start_str, f"Giờ bắt đầu ({slot_id})", allow_2400=False)
+        end_min = _parse_hhmm_minutes(end_str, f"Giờ kết thúc ({slot_id})", allow_2400=True)
         duration = end_min - start_min
         if duration < MIN_SLOT_MINUTES or duration > MAX_SLOT_MINUTES:
             raise HTTPException(
@@ -153,22 +158,23 @@ def validate_and_normalize_slots(slots: list[SlotConfigItem]) -> list[dict[str, 
 
 def _future_active_slot_bookings(db, pitch_id: str) -> dict[str, dict[str, str]]:
     today = datetime.now(VIETNAM_TZ).date().isoformat()
-    query = (
-        db.collection("bookings")
-        .where(filter=FieldFilter("pitchId", "==", pitch_id))
-        .where(filter=FieldFilter("bookingDate", ">=", today))
-    )
+    # Chỉ lọc theo 1 trường (pitchId) để không cần composite index mới trên Firestore,
+    # sau đó lọc tiếp bookingDate >= today trong bộ nhớ.
+    query = db.collection("bookings").where(filter=FieldFilter("pitchId", "==", pitch_id))
     locked: dict[str, dict[str, str]] = {}
     for doc in query.stream():
         data = doc.to_dict() or {}
         if data.get("bookingStatus") not in ACTIVE_BOOKING_STATUSES:
+            continue
+        booking_date = str(data.get("bookingDate") or "")
+        if booking_date < today:
             continue
         slot_id = str(data.get("slotId") or "").strip()
         if slot_id and slot_id not in locked:
             locked[slot_id] = {
                 "startTime": str(data.get("startTime") or ""),
                 "endTime": str(data.get("endTime") or ""),
-                "bookingDate": str(data.get("bookingDate") or ""),
+                "bookingDate": booking_date,
             }
     return locked
 
@@ -177,8 +183,8 @@ def _serialize_slot_for_owner(doc_id: str, data: dict[str, Any], base_price: flo
     start_str = str(data.get("startTime") or "06:00")
     end_str = str(data.get("endTime") or "07:30")
     try:
-        s_min = _parse_hhmm_minutes(start_str, "startTime")
-        e_min = _parse_hhmm_minutes(end_str, "endTime")
+        s_min = _parse_hhmm_minutes(start_str, "startTime", allow_2400=False)
+        e_min = _parse_hhmm_minutes(end_str, "endTime", allow_2400=True)
         duration = max(MIN_SLOT_MINUTES, e_min - s_min)
     except HTTPException:
         duration = 90
@@ -263,7 +269,7 @@ def _save_pitch_slots(user: dict[str, Any], pitch_id: str, normalized_slots: lis
         if user.get("role") != "admin" and pitch.get("ownerId") != user["uid"]:
             raise HTTPException(403, "Bạn không có quyền chỉnh sửa lịch sân này")
 
-        existing_docs = list(tx.get(pitch_ref.collection("timeSlots")))
+        existing_docs = list(tx.get(pitch_ref.collection("timeSlots").limit(500)))
         for doc in existing_docs:
             if doc.id not in new_by_id:
                 tx.delete(pitch_ref.collection("timeSlots").document(doc.id))

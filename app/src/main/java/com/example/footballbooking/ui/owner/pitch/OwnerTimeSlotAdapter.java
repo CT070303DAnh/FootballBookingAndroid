@@ -89,13 +89,21 @@ public class OwnerTimeSlotAdapter extends RecyclerView.Adapter<OwnerTimeSlotAdap
         return items.size();
     }
 
+    public static final int END_OF_DAY_MINUTES = 24 * 60;
+
     public static String formatMinutes(int totalMinutes) {
-        int clamped = Math.max(0, Math.min(23 * 60 + 59, totalMinutes));
+        int clamped = Math.max(0, Math.min(END_OF_DAY_MINUTES, totalMinutes));
+        if (clamped == END_OF_DAY_MINUTES) return "24:00";
         return String.format(Locale.US, "%02d:%02d", clamped / 60, clamped % 60);
     }
 
     public static int parseMinutes(String hhmm, int fallback) {
+        return parseMinutes(hhmm, fallback, false);
+    }
+
+    public static int parseMinutes(String hhmm, int fallback, boolean allow2400) {
         if (hhmm == null || hhmm.length() != 5 || hhmm.charAt(2) != ':') return fallback;
+        if (allow2400 && "24:00".equals(hhmm)) return END_OF_DAY_MINUTES;
         try {
             int h = Integer.parseInt(hhmm.substring(0, 2));
             int m = Integer.parseInt(hhmm.substring(3, 5));
@@ -154,8 +162,8 @@ public class OwnerTimeSlotAdapter extends RecyclerView.Adapter<OwnerTimeSlotAdap
                     int newStart = hourOfDay * 60 + minute;
                     int dur = item.durationMinutes();
                     int newEnd = newStart + dur;
-                    if (newEnd > 23 * 60 + 59) {
-                        Toast.makeText(ctx, "Giờ kết thúc không được vượt quá 23:59", Toast.LENGTH_SHORT).show();
+                    if (newEnd > END_OF_DAY_MINUTES) {
+                        Toast.makeText(ctx, "Giờ kết thúc không được vượt quá 24:00", Toast.LENGTH_SHORT).show();
                         return;
                     }
                     item.startMinutes = newStart;
@@ -169,10 +177,11 @@ public class OwnerTimeSlotAdapter extends RecyclerView.Adapter<OwnerTimeSlotAdap
                     Toast.makeText(ctx, "Khung giờ đang có đơn đặt, chỉ có thể đổi giá tiền", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                int h = item.endMinutes / 60;
-                int m = item.endMinutes % 60;
+                int h = (item.endMinutes >= END_OF_DAY_MINUTES) ? 0 : (item.endMinutes / 60);
+                int m = (item.endMinutes >= END_OF_DAY_MINUTES) ? 0 : (item.endMinutes % 60);
                 new TimePickerDialog(ctx, (picker, hourOfDay, minute) -> {
-                    int newEnd = hourOfDay * 60 + minute;
+                    // Chọn 00:00 làm giờ kết thúc tương ứng với 24:00 (cuối ngày).
+                    int newEnd = (hourOfDay == 0 && minute == 0) ? END_OF_DAY_MINUTES : (hourOfDay * 60 + minute);
                     int diff = newEnd - item.startMinutes;
                     if (diff < 30 || diff > 240) {
                         Toast.makeText(ctx, "Mỗi khung giờ phải dài từ 30 đến 240 phút", Toast.LENGTH_SHORT).show();
@@ -257,8 +266,8 @@ public class OwnerTimeSlotAdapter extends RecyclerView.Adapter<OwnerTimeSlotAdap
                 return;
             }
             int newEnd = item.startMinutes + minutes;
-            if (newEnd > 23 * 60 + 59) {
-                Toast.makeText(ctx, "Giờ kết thúc vượt quá 23:59", Toast.LENGTH_SHORT).show();
+            if (newEnd > END_OF_DAY_MINUTES) {
+                Toast.makeText(ctx, "Giờ kết thúc vượt quá 24:00", Toast.LENGTH_SHORT).show();
                 return;
             }
             item.endMinutes = newEnd;
