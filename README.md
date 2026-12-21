@@ -316,48 +316,6 @@ Backend FastAPI phục vụ xác thực Firebase, thanh toán PayOS, xác nhận
 
 ---
 
-## Chạy unit test tự động
-
-Từ thư mục gốc trên Windows, dùng Python 3.11 trở lên và JDK 17 có cả `java` và `javac` trong PATH. Lần đầu chạy lệnh sau trong PowerShell.
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run-unit-tests.ps1 -Install
-```
-
-Tham số `-Install` tạo hoặc dùng lại `backend/.venv` và cài thư viện theo `backend/requirements.lock`. Bộ JVM tải JUnit, Hamcrest và hai thư viện Firebase từ Maven Central và Google Maven vào `app/build/unit-check`, kiểm tra SHA-256 trước khi dùng. Lần đầu cần Internet.
-
-Các lần sau có thể chạy từng nhóm hoặc chạy chung.
-
-```powershell
-.\tools\run-unit-tests.ps1
-.\tools\run-unit-tests.ps1 -Suite Backend
-.\tools\run-unit-tests.ps1 -Suite Android
-.\tools\run-unit-tests.ps1 -Suite Android -FullAndroid
-```
-
-- Backend tự tìm các file `test*.py` trong `backend/tests`. Script tạm bỏ biến `FIRESTORE_EMULATOR_HOST` để các test tích hợp cần emulator luôn được bỏ qua. Các test nghiệp vụ dùng dữ liệu giả cho lịch sân, quyền đặt, giá dịch vụ, xác nhận lặp, hết hạn PayOS và đánh giá.
-- Android mặc định chạy `RoleDestinationCheck` và 5 lớp JUnit đã chọn trong script cho Booking, TimeSlot, RevenuePolicy và AesGcmCore. Khi thêm lớp mới, cập nhật danh sách trong script hoặc dùng Gradle.
-- `-FullAndroid` thay nhóm JVM bằng `:app:testDebugUnitTest` của Gradle, cần JAVA_HOME hợp lệ và Android SDK 36 qua ANDROID_HOME hoặc sdk.dir trong local.properties. Xem báo cáo tại `app/build/reports/tests/testDebugUnitTest/index.html`.
-- Script báo lỗi nếu một nhóm thất bại. Khi chạy qua `powershell.exe -File`, mã thoát khác 0 cho biết có lỗi. Kiểm tra dòng tổng kết vì các test mô phỏng lỗi thanh toán có thể in thông báo lỗi dự kiến.
-- Test giao diện trên thiết bị và [test quy tắc Firestore](tests/firestore/README.md) chạy riêng.
-
-### Kiểm tra tích hợp trên Firestore Emulator
-
-Cần Node.js 22 trở lên, Java 21 trên PATH, cổng 8089 trống và môi trường Python đã tạo bằng `-Install`. Chạy lần lượt từ thư mục gốc. Chỉ dùng project demo vì các test tạo và xóa dữ liệu mô phỏng.
-
-```powershell
-npm.cmd ci --prefix tests/firestore --ignore-scripts
-npm.cmd test --prefix tests/firestore
-Push-Location backend
-try {
-    ..\tests\firestore\node_modules\.bin\firebase.cmd emulators:exec --config ../firebase.test.json --project demo-football-booking --only firestore ".venv\Scripts\python.exe -m unittest -v tests.test_booking_emulator"
-} finally {
-    Pop-Location
-}
-```
-
-Lệnh npm kiểm tra quy tắc Firestore. Lệnh Python kiểm tra giao dịch backend, bao gồm đặt đồng thời, gửi lại xác nhận, thay mã khung giờ và giữ lịch sử riêng cho từng đơn. Hai lệnh khởi động và dừng emulator độc lập. Kiểm tra kết quả từng lệnh.
-
 ## 🧪 Tài khoản test
 
 | Role | Email | Mật khẩu | Dashboard |

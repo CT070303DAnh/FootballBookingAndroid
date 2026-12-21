@@ -82,15 +82,17 @@ public class TimeSlot {
         return diff >= 30 && diff <= 240;
     }
 
-    private static final java.util.regex.Pattern HH_MM =
-            java.util.regex.Pattern.compile("[0-9]{2}:[0-9]{2}");
-
     private static int parseHhmmMinutes(String value, boolean allow2400) {
-        if (value == null || !HH_MM.matcher(value).matches()) return -1;
+        if (value == null || value.length() != 5 || value.charAt(2) != ':') return -1;
         if (allow2400 && "24:00".equals(value)) return 1440;
-        int h = Integer.parseInt(value.substring(0, 2));
-        int m = Integer.parseInt(value.substring(3, 5));
-        return h <= 23 && m <= 59 ? h * 60 + m : -1;
+        try {
+            int h = Integer.parseInt(value.substring(0, 2));
+            int m = Integer.parseInt(value.substring(3, 5));
+            if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+            return h * 60 + m;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     @com.google.firebase.firestore.PropertyName("isPeakHour")
