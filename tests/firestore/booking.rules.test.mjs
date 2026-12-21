@@ -196,23 +196,25 @@ test('configured slot and peak surcharge are checked against catalog', async () 
   await assertSucceeds(create(dbFor('customer'), booking('b1','customer', { slotId: 'custom', startTime: '10:30', endTime: '12:00', surcharge: 12000, totalAmount: 212000 })));
   await assertFails(create(dbFor('customer'), booking('b2','customer', { slotId: 'slot_7', startTime: '18:30', endTime: '20:00' })));
 });
-test('five catalog services plus history and notification fit access budget', async () => {
-  await seed('pitches/pitch/timeSlots/slot_1', {startTime:'06:00',endTime:'07:30',isActive:true,isPeakHour:false,surcharge:0});
-  await create(dbFor('other'),booking('other-slot','other',{slotId:'slot_2',startTime:'07:30',endTime:'09:00'}));
-  const services = [];
-  for (let i = 0; i < 5; i++) {
-    await seed(`services/s${i}`, { name: `Service ${i}`, price: 1000, isActive: true });
-    services.push({ serviceId: `s${i}`, serviceName: `Service ${i}`, price: 1000 });
-  }
-  const db = dbFor('customer'), batch = writeBatch(db);
-  batch.set(doc(db,'bookings/b1'), booking('b1','customer', { services, totalServicePrice: 5000, totalAmount: 205000 }));
-  batch.set(doc(db,dayPath), day(), {merge:true});
-  batch.set(doc(db,'users/customer/bookingHistory/b1'), { bookingRef: 'b1' });
-  batch.set(doc(db,'fcm_queue/b1'), {
-    type: 'new_booking', bookingId: 'b1', customerId: 'customer', processed: false
+for (const count of [1, 2, 3, 4, 5]) {
+  test(`${count} catalog services plus history and notification fit access budget`, async () => {
+    await seed('pitches/pitch/timeSlots/slot_1', {startTime:'06:00',endTime:'07:30',isActive:true,isPeakHour:false,surcharge:0});
+    await create(dbFor('other'),booking('other-slot','other',{slotId:'slot_2',startTime:'07:30',endTime:'09:00'}));
+    const services = [];
+    for (let i = 0; i < count; i++) {
+      await seed(`services/s${i}`, { name: `Service ${i}`, price: 1000, isActive: true });
+      services.push({ serviceId: `s${i}`, serviceName: `Service ${i}`, price: 1000 });
+    }
+    const db = dbFor('customer'), batch = writeBatch(db);
+    batch.set(doc(db,'bookings/b1'), booking('b1','customer', { services, totalServicePrice: count * 1000, totalAmount: 200000 + count * 1000 }));
+    batch.set(doc(db,dayPath), day(), {merge:true});
+    batch.set(doc(db,'users/customer/bookingHistory/b1'), { bookingRef: 'b1' });
+    batch.set(doc(db,'fcm_queue/b1'), {
+      type: 'new_booking', bookingId: 'b1', customerId: 'customer', processed: false
+    });
+    await assertSucceeds(batch.commit());
   });
-  await assertSucceeds(batch.commit());
-});
+}
 test('six add-ons are rejected even when all prices are valid', async () => {
   await seed('services/s', {name:'Ball',price:1000,isActive:true});
   const services = Array(6).fill({serviceId:'s',serviceName:'Ball',price:1000});
