@@ -38,7 +38,9 @@ def expire_online_booking(booking_id, now=None):
             session = session_ref.get(transaction=tx).to_dict()
             if not session or session.get("bookingId") != booking_id or session.get("status") == "paid":
                 return False
-            if session["expiresAt"] > now:
+            expires_at = session.get("expiresAt")
+            # Keep the hold unless the session has a verifiable expiration instant.
+            if not isinstance(expires_at, datetime) or expires_at.utcoffset() is None or expires_at > now:
                 return False
         day_ref = db.collection("pitches").document(booking["pitchId"]).collection("availability").document(booking["bookingDate"])
         day = day_ref.get(transaction=tx).to_dict() or {}
