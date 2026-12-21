@@ -72,6 +72,63 @@ class BookingEmulatorTests(unittest.TestCase):
         bookings = list(self.db.collection("bookings").where(filter=FieldFilter("pitchId", "==", self.pitch.id)).stream())
         self.assertEqual(len(bookings), 1)
 
+    def test_replaced_slot_id_cannot_double_book_same_start(self):
+        bookings = self.db.collection("bookings")
+        bookings.document("legacy").set({
+            "pitchId": self.pitch.id, "bookingDate": self.pending["date"],
+            "slotId": "previous-id", "bookingStatus": "approved",
+            "startTime": "06:00", "endTime": "07:30",
+        })
+        with patch("services.firestore_service.get_db", return_value=self.db):
+            slots = get_slots(self.pitch.id, self.pending["date"])
+            self.assertFalse(slots[0]["available"])
+            with self.assertRaises(ValueError):
+                create_booking_transactionally("backend-customer", self.pending)
+
+    def test_second_slot_preserves_first_lock_and_separate_histories(self):
+        second = dict(self.pending, slotId="slot_2", startTime="07:30", endTime="09:00")
+        with patch("services.firestore_service.get_db", return_value=self.db):
+            first_id, second_id = [
+                create_booking_transactionally("backend-customer", data)["bookingId"]
+                for data in (self.pending, second)
+            ]
+            slots = get_slots(self.pitch.id, self.pending["date"])
+        self.assertNotEqual(first_id, second_id)
+        self.assertEqual([False, False, True], [s["available"] for s in slots[:3]])
+        day = self.pitch.collection("availability").document(self.pending["date"]).get().to_dict()
+        history = self.db.collection("users").document("backend-customer").collection("bookingHistory")
+        for slot_id, booking_id in (("slot_1", first_id), ("slot_2", second_id)):
+            self.assertEqual(booking_id, day["slots"][slot_id]["bookingId"])
+            self.assertEqual(booking_id, history.document(booking_id).get().to_dict()["bookingRef"])
+
+    def test_competing_customers_only_winner_gets_history_and_lock(self):
+        customers = ["backend-customer", "second-customer"]
+        users = self.db.collection("users")
+        users.document(customers[1]).set({"role": "customer", "status": "active"})
+        barrier = Barrier(2)
+
+        def attempt(uid):
+            barrier.wait(timeout=10)
+            try:
+                return create_booking_transactionally(uid, self.pending)
+            except ValueError as error:
+                return error
+
+        with patch("services.firestore_service.get_db", return_value=self.db), ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, customers))
+        bookings = list(self.db.collection("bookings").where(
+            filter=FieldFilter("pitchId", "==", self.pitch.id)).stream())
+        errors = [str(result) for result in results if isinstance(result, ValueError)]
+        self.assertEqual(len(bookings), 1, errors)
+        winner = bookings[0].to_dict()
+        self.assertEqual(len(errors), 1, errors)
+        self.assertEqual(results[customers.index(winner["customerId"])]["bookingId"], bookings[0].id)
+        day = self.pitch.collection("availability").document(self.pending["date"]).get().to_dict()
+        self.assertEqual(winner["bookingId"], day["slots"]["slot_1"]["bookingId"])
+        for uid in customers:
+            history = users.document(uid).collection("bookingHistory").document(winner["bookingId"])
+            self.assertEqual(uid == winner["customerId"], history.get().exists)
+
 
 if __name__ == "__main__":
     unittest.main()
