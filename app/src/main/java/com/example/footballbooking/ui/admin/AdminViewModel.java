@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel;
 
 import com.example.footballbooking.data.model.Booking;
 import com.example.footballbooking.data.model.Pitch;
+import com.example.footballbooking.data.model.PitchVerification;
 import com.example.footballbooking.data.model.User;
 import com.example.footballbooking.data.remote.api.AdminUserApi;
 import com.example.footballbooking.data.repository.AdminRepository;
@@ -36,6 +37,7 @@ public class AdminViewModel extends ViewModel {
     private final MutableLiveData<Resource<List<Booking>>> userHistory     = new MutableLiveData<>();
     private final MutableLiveData<Resource<Boolean>>       actionResult    = new MutableLiveData<>();
     private final MutableLiveData<Resource<Boolean>>       userCrudResult  = new MutableLiveData<>();
+    private final MutableLiveData<Resource<PitchVerification>> pitchVerification = new MutableLiveData<>();
 
     // Tháng báo cáo hiện tại
     private String currentReportMonth;
@@ -59,6 +61,7 @@ public class AdminViewModel extends ViewModel {
     public MutableLiveData<Resource<List<Booking>>> getUserHistory()     { return userHistory; }
     public MutableLiveData<Resource<Boolean>>       getActionResult()    { return actionResult; }
     public MutableLiveData<Resource<Boolean>>       getUserCrudResult()  { return userCrudResult; }
+    public MutableLiveData<Resource<PitchVerification>> getPitchVerification() { return pitchVerification; }
     public String getCurrentReportMonth()                                { return currentReportMonth; }
 
     // ============================================================
@@ -290,6 +293,10 @@ public class AdminViewModel extends ViewModel {
     public void updatePitchDetails(Pitch pitch) {
         if (actionResult.getValue() != null && actionResult.getValue().isLoading()) return;
         adminRepository.updatePitchDetails(pitch, actionResult);
+    }
+
+    public void loadPitchVerification(String pitchId) {
+        adminRepository.getPitchVerification(pitchId, pitchVerification);
     }
 
     // ============================================================

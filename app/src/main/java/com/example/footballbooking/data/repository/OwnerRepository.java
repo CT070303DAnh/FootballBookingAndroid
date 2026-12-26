@@ -1,18 +1,27 @@
 package com.example.footballbooking.data.repository;
 
+import android.content.Context;
+import android.content.res.AssetFileDescriptor;
+import android.net.Uri;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.MutableLiveData;
 
 import com.example.footballbooking.data.model.Booking;
 import com.example.footballbooking.data.model.Pitch;
+import com.example.footballbooking.data.model.PitchVerification;
 import com.example.footballbooking.utils.Constants;
 import com.example.footballbooking.utils.Resource;
+import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.Query;
+import com.google.firebase.firestore.WriteBatch;
 import com.google.firebase.storage.FirebaseStorage;
+import com.google.firebase.storage.StorageMetadata;
 import com.google.firebase.storage.StorageReference;
 
 import java.util.HashMap;
@@ -79,8 +88,10 @@ public class OwnerRepository {
                 });
     }
 
+    private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
+
     /**
-     * Tạo sân mới — gắn ownerId + ownerName tự động.
+     * Tạo sân mới (legacy — không khuyến khích bỏ qua ảnh xác minh).
      */
     public void createMyPitch(Pitch pitch, String ownerId, String ownerName, String ownerPhone,
                               MutableLiveData<Resource<Pitch>> result) {
@@ -102,6 +113,267 @@ public class OwnerRepository {
                 .addOnSuccessListener(v -> result.setValue(Resource.success(pitch)))
                 .addOnFailureListener(e -> result.setValue(
                         Resource.error("Tạo sân thất bại: " + e.getMessage(), null)));
+    }
+
+    /**
+     * Tạo sân mới KÈM 4 ảnh xác minh chống giả mạo:
+     * 1. Ảnh chụp thực tế sân -> pitches/{pitchId}/...
+     * 2. CCCD mặt trước, CCCD mặt sau, Giấy tờ đăng ký sân -> pitch_verification/{pitchId}/...
+     * URL nhạy cảm lưu riêng ở pitch_verifications/{pitchId} (chỉ Owner sân đó & Admin đọc).
+     */
+    public void createMyPitchWithVerification(
+            Context context,
+            Pitch pitch,
+            String ownerId,
+            String ownerName,
+            String ownerPhone,
+            Uri cccdFrontUri,
+            Uri cccdBackUri,
+            Uri legalDocUri,
+            Uri pitchPhotoUri,
+            MutableLiveData<Resource<Pitch>> result) {
+        String err = validateAllVerificationImages(context, cccdFrontUri, cccdBackUri, legalDocUri, pitchPhotoUri);
+        if (err != null) {
+            result.setValue(Resource.error(err, null));
+            return;
+        }
+        result.setValue(Resource.loading(null));
+
+        String pitchId = mDb.collection(Constants.COL_PITCHES).document().getId();
+        pitch.setPitchId(pitchId);
+        pitch.setOwnerId(ownerId);
+        pitch.setOwnerName(ownerName);
+        pitch.setOwnerPhone(ownerPhone);
+        pitch.setStatus(Constants.PITCH_AVAILABLE);
+        pitch.setModerationStatus(Constants.PITCH_MODERATION_PENDING);
+        pitch.setModerationReason("");
+        pitch.setModerationBy("");
+        pitch.setRating(0f);
+        pitch.setTotalReviews(0);
+        pitch.setHasVerificationDocs(false);
+        pitch.setImageUrls(new java.util.ArrayList<>());
+
+        mDb.collection(Constants.COL_PITCHES).document(pitchId).set(pitch)
+                .addOnFailureListener(e -> result.setValue(
+                        Resource.error("Tạo sân thất bại: " + e.getMessage(), null)))
+                .addOnSuccessListener(unused -> {
+                    Task<String> tPitch = uploadImage(context, "pitches/" + pitchId + "/pitch_" + UUID.randomUUID() + ".jpg", pitchPhotoUri);
+                    Task<String> tFront = uploadImage(context, "pitch_verification/" + pitchId + "/cccd_front_" + UUID.randomUUID() + ".jpg", cccdFrontUri);
+                    Task<String> tBack = uploadImage(context, "pitch_verification/" + pitchId + "/cccd_back_" + UUID.randomUUID() + ".jpg", cccdBackUri);
+                    Task<String> tLegal = uploadImage(context, "pitch_verification/" + pitchId + "/legal_doc_" + UUID.randomUUID() + ".jpg", legalDocUri);
+
+                    Tasks.whenAllSuccess(tPitch, tFront, tBack, tLegal)
+                            .addOnFailureListener(e -> result.setValue(
+                                    Resource.error("Tải ảnh xác minh thất bại: " + e.getMessage()
+                                            + ". Bạn có thể bấm Lưu lại để thử tải tiếp.", pitch)))
+                            .addOnSuccessListener(urls -> {
+                                String pitchUrl = String.valueOf(urls.get(0));
+                                String frontUrl = String.valueOf(urls.get(1));
+                                String backUrl = String.valueOf(urls.get(2));
+                                String legalUrl = String.valueOf(urls.get(3));
+
+                                WriteBatch batch = mDb.batch();
+                                Map<String, Object> verification = new HashMap<>();
+                                verification.put("pitchId", pitchId);
+                                verification.put("ownerId", ownerId);
+                                verification.put("cccdFrontUrl", frontUrl);
+                                verification.put("cccdBackUrl", backUrl);
+                                verification.put("legalDocUrl", legalUrl);
+                                verification.put("updatedAt", FieldValue.serverTimestamp());
+                                batch.set(mDb.collection(Constants.COL_PITCH_VERIFICATIONS).document(pitchId), verification);
+
+                                List<String> imageUrls = java.util.Collections.singletonList(pitchUrl);
+                                Map<String, Object> pitchPatch = new HashMap<>();
+                                pitchPatch.put("imageUrls", imageUrls);
+                                pitchPatch.put("hasVerificationDocs", true);
+                                pitchPatch.put("updatedAt", FieldValue.serverTimestamp());
+                                batch.update(mDb.collection(Constants.COL_PITCHES).document(pitchId), pitchPatch);
+
+                                batch.commit()
+                                        .addOnSuccessListener(done -> {
+                                            pitch.setImageUrls(new java.util.ArrayList<>(imageUrls));
+                                            pitch.setHasVerificationDocs(true);
+                                            result.setValue(Resource.success(pitch));
+                                        })
+                                        .addOnFailureListener(e -> result.setValue(
+                                                Resource.error("Lưu hồ sơ xác minh thất bại: " + e.getMessage(), pitch)));
+                            });
+                });
+    }
+
+    public void loadPitchVerification(String pitchId, MutableLiveData<Resource<PitchVerification>> result) {
+        if (pitchId == null || pitchId.trim().isEmpty()) {
+            result.setValue(Resource.error("ID sân không hợp lệ", null));
+            return;
+        }
+        result.setValue(Resource.loading(null));
+        mDb.collection(Constants.COL_PITCH_VERIFICATIONS).document(pitchId).get()
+                .addOnSuccessListener(snap -> {
+                    PitchVerification data = snap.exists() ? snap.toObject(PitchVerification.class) : null;
+                    result.setValue(Resource.success(data));
+                })
+                .addOnFailureListener(e -> result.setValue(Resource.error(e.getMessage(), null)));
+    }
+
+    public void updateMyPitchWithVerification(
+            Context context,
+            Pitch pitch,
+            String ownerId,
+            @Nullable Uri newCccdFrontUri,
+            @Nullable Uri newCccdBackUri,
+            @Nullable Uri newLegalDocUri,
+            @Nullable Uri newPitchPhotoUri,
+            @Nullable PitchVerification existingVerification,
+            MutableLiveData<Resource<Boolean>> result) {
+        if (pitch == null || pitch.getPitchId() == null) {
+            result.setValue(Resource.error("Dữ liệu sân không hợp lệ", false));
+            return;
+        }
+        if (!ownerId.equals(pitch.getOwnerId())) {
+            result.setValue(Resource.error("Không có quyền chỉnh sửa sân này", false));
+            return;
+        }
+        Uri[] picks = {newCccdFrontUri, newCccdBackUri, newLegalDocUri, newPitchPhotoUri};
+        String[] labels = {"Ảnh CCCD mặt trước", "Ảnh CCCD mặt sau", "Giấy tờ sân", "Ảnh thực tế sân"};
+        for (int i = 0; i < picks.length; i++) {
+            if (picks[i] != null) {
+                String err = validateSingleImage(context, picks[i], labels[i]);
+                if (err != null) {
+                    result.setValue(Resource.error(err, false));
+                    return;
+                }
+            }
+        }
+        result.setValue(Resource.loading(null));
+
+        String pitchId = pitch.getPitchId();
+        String existingFront = existingVerification != null ? existingVerification.getCccdFrontUrl() : null;
+        String existingBack = existingVerification != null ? existingVerification.getCccdBackUrl() : null;
+        String existingLegal = existingVerification != null ? existingVerification.getLegalDocUrl() : null;
+        String existingPitchImg = (pitch.getImageUrls() != null && !pitch.getImageUrls().isEmpty())
+                ? pitch.getImageUrls().get(0) : null;
+
+        Task<String> tPitch = newPitchPhotoUri != null
+                ? uploadImage(context, "pitches/" + pitchId + "/pitch_" + UUID.randomUUID() + ".jpg", newPitchPhotoUri)
+                : Tasks.forResult(existingPitchImg);
+        Task<String> tFront = newCccdFrontUri != null
+                ? uploadImage(context, "pitch_verification/" + pitchId + "/cccd_front_" + UUID.randomUUID() + ".jpg", newCccdFrontUri)
+                : Tasks.forResult(existingFront);
+        Task<String> tBack = newCccdBackUri != null
+                ? uploadImage(context, "pitch_verification/" + pitchId + "/cccd_back_" + UUID.randomUUID() + ".jpg", newCccdBackUri)
+                : Tasks.forResult(existingBack);
+        Task<String> tLegal = newLegalDocUri != null
+                ? uploadImage(context, "pitch_verification/" + pitchId + "/legal_doc_" + UUID.randomUUID() + ".jpg", newLegalDocUri)
+                : Tasks.forResult(existingLegal);
+
+        Tasks.whenAllSuccess(tPitch, tFront, tBack, tLegal)
+                .addOnFailureListener(e -> result.setValue(
+                        Resource.error("Tải ảnh lên thất bại: " + e.getMessage(), false)))
+                .addOnSuccessListener(urls -> {
+                    String pitchUrl = urls.get(0) != null ? String.valueOf(urls.get(0)) : null;
+                    String frontUrl = urls.get(1) != null ? String.valueOf(urls.get(1)) : null;
+                    String backUrl = urls.get(2) != null ? String.valueOf(urls.get(2)) : null;
+                    String legalUrl = urls.get(3) != null ? String.valueOf(urls.get(3)) : null;
+
+                    if (pitchUrl == null || frontUrl == null || backUrl == null || legalUrl == null) {
+                        result.setValue(Resource.error(
+                                "Vui lòng cung cấp đủ 4 ảnh xác minh (2 mặt CCCD, giấy tờ sân, ảnh thực tế sân)", false));
+                        return;
+                    }
+
+                    List<String> updatedImages = new java.util.ArrayList<>();
+                    updatedImages.add(pitchUrl);
+                    if (pitch.getImageUrls() != null) {
+                        for (int i = 1; i < pitch.getImageUrls().size(); i++) {
+                            updatedImages.add(pitch.getImageUrls().get(i));
+                        }
+                    }
+
+                    WriteBatch batch = mDb.batch();
+                    Map<String, Object> verification = new HashMap<>();
+                    verification.put("pitchId", pitchId);
+                    verification.put("ownerId", ownerId);
+                    verification.put("cccdFrontUrl", frontUrl);
+                    verification.put("cccdBackUrl", backUrl);
+                    verification.put("legalDocUrl", legalUrl);
+                    verification.put("updatedAt", FieldValue.serverTimestamp());
+                    batch.set(mDb.collection(Constants.COL_PITCH_VERIFICATIONS).document(pitchId), verification);
+
+                    Map<String, Object> updates = new HashMap<>();
+                    updates.put("name", pitch.getName());
+                    updates.put("description", pitch.getDescription() == null ? "" : pitch.getDescription());
+                    updates.put("type", pitch.getType());
+                    updates.put("status", pitch.getStatus());
+                    updates.put("address", pitch.getAddress());
+                    updates.put("location", pitch.getLocation());
+                    updates.put("imageUrls", updatedImages);
+                    updates.put("amenities", pitch.getAmenities() == null ? java.util.Collections.emptyList() : pitch.getAmenities());
+                    updates.put("basePrice", pitch.getBasePrice());
+                    updates.put("ownerName", pitch.getOwnerName() == null ? "" : pitch.getOwnerName());
+                    updates.put("ownerPhone", pitch.getOwnerPhone() == null ? "" : pitch.getOwnerPhone());
+                    updates.put("hasVerificationDocs", true);
+                    updates.put("updatedAt", FieldValue.serverTimestamp());
+                    batch.update(mDb.collection(Constants.COL_PITCHES).document(pitchId), updates);
+
+                    batch.commit()
+                            .addOnSuccessListener(v -> result.setValue(Resource.success(true)))
+                            .addOnFailureListener(e -> result.setValue(Resource.error(e.getMessage(), false)));
+                });
+    }
+
+    private String validateAllVerificationImages(Context context, Uri cccdFront, Uri cccdBack,
+                                                 Uri legalDoc, Uri pitchPhoto) {
+        if (cccdFront == null) return "Vui lòng chọn ảnh CCCD mặt trước";
+        if (cccdBack == null) return "Vui lòng chọn ảnh CCCD mặt sau";
+        if (legalDoc == null) return "Vui lòng chọn ảnh giấy tờ đăng ký sân";
+        if (pitchPhoto == null) return "Vui lòng chọn ảnh chụp thực tế sân bóng";
+        String e;
+        if ((e = validateSingleImage(context, cccdFront, "Ảnh CCCD mặt trước")) != null) return e;
+        if ((e = validateSingleImage(context, cccdBack, "Ảnh CCCD mặt sau")) != null) return e;
+        if ((e = validateSingleImage(context, legalDoc, "Ảnh giấy tờ sân")) != null) return e;
+        return validateSingleImage(context, pitchPhoto, "Ảnh thực tế sân");
+    }
+
+    @Nullable
+    private String validateSingleImage(Context context, Uri uri, String label) {
+        if (context == null || uri == null) return label + " không hợp lệ";
+        String mime = context.getContentResolver().getType(uri);
+        if (mime != null && !mime.startsWith("image/")) {
+            return label + " phải là tệp hình ảnh";
+        }
+        try (AssetFileDescriptor afd = context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            if (afd != null && afd.getLength() > 0 && afd.getLength() >= MAX_IMAGE_BYTES) {
+                return label + " vượt quá 5 MB";
+            }
+        } catch (Exception ignored) {
+            // Let Firebase Storage rules check exact stream size if length is unavailable.
+        }
+        return null;
+    }
+
+    private Task<String> uploadImage(Context context, String storagePath, Uri uri) {
+        StorageReference ref = mStorage.getReference().child(storagePath);
+        String mime = context != null ? context.getContentResolver().getType(uri) : null;
+        StorageMetadata metadata = new StorageMetadata.Builder()
+                .setContentType(mime != null && mime.startsWith("image/") ? mime : "image/jpeg")
+                .build();
+        return ref.putFile(uri, metadata)
+                .continueWithTask(task -> {
+                    if (!task.isSuccessful()) {
+                        throw task.getException() != null
+                                ? task.getException()
+                                : new IllegalStateException("Upload thất bại");
+                    }
+                    return ref.getDownloadUrl();
+                })
+                .continueWith(task -> {
+                    if (!task.isSuccessful() || task.getResult() == null) {
+                        throw task.getException() != null
+                                ? task.getException()
+                                : new IllegalStateException("Không lấy được URL ảnh");
+                    }
+                    return task.getResult().toString();
+                });
     }
 
     /**

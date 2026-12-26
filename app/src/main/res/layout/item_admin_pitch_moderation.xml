@@ -94,6 +94,15 @@
                     android:textSize="12sp"
                     android:textStyle="bold"
                     tools:text="Trạng thái hoạt động: Đã ẩn khỏi người dùng" />
+
+                <TextView
+                    android:id="@+id/tvVerificationBadge"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    tools:text="🪪 Đủ hồ sơ xác minh (CCCD + Giấy tờ)" />
             </LinearLayout>
         </LinearLayout>
 
@@ -129,6 +138,15 @@
                 android:layout_weight="1"
                 android:text="Từ chối"
                 android:textColor="@color/status_rejected" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnViewDocs"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Hồ sơ"
+                android:textColor="@color/accent" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnEdit"

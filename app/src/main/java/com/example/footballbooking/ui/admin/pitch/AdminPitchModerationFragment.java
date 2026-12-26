@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.Toast;
@@ -20,7 +21,11 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.bumptech.glide.Glide;
+import com.example.footballbooking.R;
 import com.example.footballbooking.data.model.Pitch;
+import com.example.footballbooking.data.model.PitchVerification;
+import com.example.footballbooking.databinding.DialogAdminPitchVerificationBinding;
 import com.example.footballbooking.databinding.FragmentAdminPitchModerationBinding;
 import com.example.footballbooking.ui.admin.AdminViewModel;
 import com.example.footballbooking.utils.Constants;
@@ -114,8 +119,10 @@ public class AdminPitchModerationFragment extends Fragment {
         adapter = new AdminPitchModerationAdapter((pitch, action) -> {
             if (AdminPitchModerationAdapter.ACTION_EDIT.equals(action)) {
                 showEditDialog(pitch);
+            } else if (AdminPitchModerationAdapter.ACTION_VIEW_DOCS.equals(action)) {
+                showVerificationReviewDialog(pitch, false);
             } else if (AdminPitchModerationAdapter.ACTION_APPROVE.equals(action)) {
-                showModerationConfirmation(pitch, Constants.PITCH_MODERATION_APPROVED, "");
+                showVerificationReviewDialog(pitch, true);
             } else if (AdminPitchModerationAdapter.ACTION_REJECT.equals(action)) {
                 showReasonDialog(pitch, Constants.PITCH_MODERATION_REJECTED, "Từ chối sân");
             } else if (AdminPitchModerationAdapter.ACTION_SUSPEND.equals(action)) {
@@ -208,6 +215,91 @@ public class AdminPitchModerationFragment extends Fragment {
         adapter.submitList(filtered);
         binding.tvPitchCount.setText(filtered.size() + " sân phù hợp / " + allPitches.size() + " sân");
         binding.tvEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void showVerificationReviewDialog(Pitch pitch, boolean approveFlow) {
+        DialogAdminPitchVerificationBinding dialogBinding =
+                DialogAdminPitchVerificationBinding.inflate(getLayoutInflater());
+        dialogBinding.tvVerifyPitchInfo.setText(
+                safe(pitch.getName()) + " • Chủ sân: " + safe(pitch.getOwnerName())
+                        + "\n📍 " + safe(pitch.getAddress()));
+
+        String realPitchUrl = (pitch.getImageUrls() != null && !pitch.getImageUrls().isEmpty())
+                ? pitch.getImageUrls().get(0) : null;
+        loadReviewImage(dialogBinding.ivAdminRealPitch, realPitchUrl);
+
+        boolean canApprove = !Constants.PITCH_MODERATION_APPROVED.equals(pitch.getEffectiveModerationStatus());
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(approveFlow ? "Kiểm tra hồ sơ & Duyệt sân" : "Hồ sơ xác minh sân bóng")
+                .setView(dialogBinding.getRoot())
+                .setNegativeButton("Đóng", null);
+
+        if (canApprove) {
+            builder.setPositiveButton("Duyệt sân", (d, w) ->
+                    viewModel.moderatePitch(pitch.getPitchId(), Constants.PITCH_MODERATION_APPROVED, ""));
+            builder.setNeutralButton("Từ chối", (d, w) ->
+                    showReasonDialog(pitch, Constants.PITCH_MODERATION_REJECTED, "Từ chối sân"));
+        }
+
+        AlertDialog reviewDialog = builder.create();
+        androidx.lifecycle.Observer<Resource<PitchVerification>> observer =
+                new androidx.lifecycle.Observer<>() {
+                    @Override
+                    public void onChanged(Resource<PitchVerification> resource) {
+                        if (resource == null || !reviewDialog.isShowing()) return;
+                        dialogBinding.progressVerify.setVisibility(
+                                resource.isLoading() ? View.VISIBLE : View.GONE);
+                        if (resource.isLoading()) return;
+
+                        if (resource.isSuccess()) {
+                            PitchVerification data = resource.data;
+                            boolean docsOk = data != null && data.isComplete() && realPitchUrl != null;
+                            dialogBinding.tvVerifyWarning.setVisibility(docsOk ? View.GONE : View.VISIBLE);
+                            if (data != null) {
+                                loadReviewImage(dialogBinding.ivAdminCccdFront, data.getCccdFrontUrl());
+                                loadReviewImage(dialogBinding.ivAdminCccdBack, data.getCccdBackUrl());
+                                loadReviewImage(dialogBinding.ivAdminLegalDoc, data.getLegalDocUrl());
+                            }
+                        } else if (resource.isError()) {
+                            dialogBinding.tvVerifyWarning.setVisibility(View.VISIBLE);
+                            dialogBinding.tvVerifyWarning.setText(
+                                    "⚠️ Không tải được hồ sơ xác minh: " + safe(resource.message));
+                        }
+                    }
+                };
+
+        reviewDialog.setOnDismissListener(d -> viewModel.getPitchVerification().removeObserver(observer));
+        viewModel.getPitchVerification().observe(getViewLifecycleOwner(), observer);
+        reviewDialog.show();
+        viewModel.loadPitchVerification(pitch.getPitchId());
+    }
+
+    private void loadReviewImage(ImageView imageView, @Nullable String url) {
+        if (!isAdded()) return;
+        if (url == null || url.trim().isEmpty()) {
+            imageView.setImageResource(R.drawable.ic_launcher_background);
+            imageView.setOnClickListener(null);
+            return;
+        }
+        Glide.with(this)
+                .load(url)
+                .placeholder(R.drawable.ic_launcher_background)
+                .error(R.drawable.ic_launcher_background)
+                .into(imageView);
+        imageView.setOnClickListener(v -> showFullImageDialog(url));
+    }
+
+    private void showFullImageDialog(String url) {
+        ImageView fullView = new ImageView(requireContext());
+        fullView.setAdjustViewBounds(true);
+        fullView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+        fullView.setPadding(pad, pad, pad, pad);
+        Glide.with(this).load(url).into(fullView);
+        new MaterialAlertDialogBuilder(requireContext())
+                .setView(fullView)
+                .setPositiveButton("Đóng", null)
+                .show();
     }
 
     private void showModerationConfirmation(Pitch pitch, String status, String reason) {

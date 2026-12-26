@@ -33,6 +33,7 @@ public class Pitch {
     private Timestamp moderationAt;
     private int bookingPolicyVersion;
     private boolean useDefaultSlots;
+    private boolean hasVerificationDocs;
 
     @ServerTimestamp
     private Timestamp createdAt;
@@ -107,6 +108,8 @@ public class Pitch {
     public void setBookingPolicyVersion(int version) { bookingPolicyVersion = version; }
     public boolean getUseDefaultSlots() { return useDefaultSlots; }
     public void setUseDefaultSlots(boolean value) { useDefaultSlots = value; }
+    public boolean isHasVerificationDocs() { return hasVerificationDocs; }
+    public void setHasVerificationDocs(boolean value) { hasVerificationDocs = value; }
 
     public Timestamp getCreatedAt() { return createdAt; }
     public void setCreatedAt(Timestamp createdAt) { this.createdAt = createdAt; }

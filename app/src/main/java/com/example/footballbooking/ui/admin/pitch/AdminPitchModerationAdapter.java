@@ -27,6 +27,7 @@ public class AdminPitchModerationAdapter
     public static final String ACTION_SUSPEND = "suspend";
     public static final String ACTION_ARCHIVE = "archive";
     public static final String ACTION_EDIT = "edit";
+    public static final String ACTION_VIEW_DOCS = "view_docs";
 
     public interface OnPitchActionListener {
         void onAction(Pitch pitch, String action);
@@ -48,6 +49,7 @@ public class AdminPitchModerationAdapter
                     && safe(oldItem.getEffectiveModerationStatus())
                     .equals(safe(newItem.getEffectiveModerationStatus()))
                     && oldItem.getBasePrice() == newItem.getBasePrice()
+                    && oldItem.isHasVerificationDocs() == newItem.isHasVerificationDocs()
                     && safe(oldItem.getModerationReason()).equals(safe(newItem.getModerationReason()));
         }
 
@@ -89,6 +91,14 @@ public class AdminPitchModerationAdapter
                     + operationalLabel(pitch.getStatus()));
             binding.tvOperationalStatus.setTextColor(operationalColor(pitch.getStatus()));
 
+            if (pitch.isHasVerificationDocs()) {
+                binding.tvVerificationBadge.setText("🪪 Đủ hồ sơ xác minh (CCCD + Giấy tờ)");
+                binding.tvVerificationBadge.setTextColor(Color.rgb(16, 185, 129));
+            } else {
+                binding.tvVerificationBadge.setText("⚠ Chưa có hồ sơ CCCD / Giấy tờ sân");
+                binding.tvVerificationBadge.setTextColor(Color.rgb(245, 158, 11));
+            }
+
             String imageUrl = pitch.getImageUrls() != null && !pitch.getImageUrls().isEmpty()
                     ? pitch.getImageUrls().get(0) : null;
             Glide.with(binding.getRoot().getContext())
@@ -128,6 +138,7 @@ public class AdminPitchModerationAdapter
             binding.btnSuspend.setOnClickListener(v -> listener.onAction(
                     pitch, suspended ? ACTION_APPROVE : ACTION_SUSPEND));
             binding.btnArchive.setOnClickListener(v -> listener.onAction(pitch, ACTION_ARCHIVE));
+            binding.btnViewDocs.setOnClickListener(v -> listener.onAction(pitch, ACTION_VIEW_DOCS));
             binding.btnEdit.setOnClickListener(v -> listener.onAction(pitch, ACTION_EDIT));
         }
 

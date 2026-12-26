@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/background_card">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/tv_verify_pitch_info"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            tools:text="Sân Kim Mã • Chủ sân: Nguyễn Văn Bình" />
+
+        <TextView
+            android:id="@+id/tv_verify_warning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@color/background_surface"
+            android:padding="10dp"
+            android:text="⚠️ Sân này chưa có đầy đủ hồ sơ CCCD / giấy tờ đăng ký sân."
+            android:textColor="@color/status_rejected"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/progress_verify"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:indeterminate="true"
+            app:indicatorColor="@color/primary_light" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="1. Ảnh CCCD mặt trước (chạm để phóng to)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/iv_admin_cccd_front"
+            android:layout_width="match_parent"
+            android:layout_height="150dp"
+            android:layout_marginTop="4dp"
+            android:background="@color/background_surface"
+            android:contentDescription="CCCD mặt trước"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="2. Ảnh CCCD mặt sau (chạm để phóng to)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/iv_admin_cccd_back"
+            android:layout_width="match_parent"
+            android:layout_height="150dp"
+            android:layout_marginTop="4dp"
+            android:background="@color/background_surface"
+            android:contentDescription="CCCD mặt sau"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="3. Ảnh giấy tờ đăng ký sân (chạm để phóng to)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/iv_admin_legal_doc"
+            android:layout_width="match_parent"
+            android:layout_height="170dp"
+            android:layout_marginTop="4dp"
+            android:background="@color/background_surface"
+            android:contentDescription="Giấy tờ đăng ký sân"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="4. Ảnh chụp thực tế sân bóng (chạm để phóng to)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/iv_admin_real_pitch"
+            android:layout_width="match_parent"
+            android:layout_height="170dp"
+            android:layout_marginTop="4dp"
+            android:background="@color/background_surface"
+            android:contentDescription="Ảnh thực tế sân bóng"
+            android:scaleType="fitCenter" />
+
+    </LinearLayout>
+</ScrollView>

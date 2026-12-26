@@ -17,6 +17,7 @@ public final class Constants {
     public static final String COL_EMPLOYEES      = "employees";
     public static final String COL_NOTIFICATIONS  = "notifications";
     public static final String COL_CONVERSATIONS  = "conversations";
+    public static final String COL_PITCH_VERIFICATIONS = "pitch_verifications";
 
     // Sub-collections
     public static final String SUB_TIME_SLOTS      = "timeSlots";

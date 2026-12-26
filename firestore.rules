@@ -118,8 +118,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'description', 'type', 'status', 'address', 'location',
           'imageUrls', 'amenities', 'basePrice', 'ownerName', 'ownerPhone',
-          'updatedAt'
+          'hasVerificationDocs', 'updatedAt'
         ])
+        && request.resource.data.get('hasVerificationDocs', false) is bool
         && request.resource.data.get('name', '') is string
         && request.resource.data.get('name', '').size() > 0
         && request.resource.data.get('name', '').size() <= 120
@@ -621,6 +622,35 @@ service cloud.firestore {
         allow update: if validAvailability(pitchId, dateId, resource.data, request.resource.data);
         allow delete: if false;
       }
+    }
+
+    // ===== PITCH VERIFICATIONS (CCCD 2 mặt + Giấy tờ sân) =====
+    // Tách khỏi pitches/{pitchId} để Customer không thể đọc được URL ảnh CCCD/giấy tờ.
+    function validPitchVerification(pitchId) {
+      let pitch = get(/databases/$(database)/documents/pitches/$(pitchId)).data;
+      let d = request.resource.data;
+      return isActiveUser()
+        && isOwner()
+        && pitch.ownerId == request.auth.uid
+        && d.keys().hasOnly([
+          'pitchId', 'ownerId', 'cccdFrontUrl', 'cccdBackUrl', 'legalDocUrl', 'updatedAt'
+        ])
+        && d.pitchId == pitchId
+        && d.ownerId == request.auth.uid
+        && d.cccdFrontUrl is string && d.cccdFrontUrl.size() > 10 && d.cccdFrontUrl.size() <= 1500
+        && d.cccdFrontUrl.matches('^https://.*')
+        && d.cccdBackUrl is string && d.cccdBackUrl.size() > 10 && d.cccdBackUrl.size() <= 1500
+        && d.cccdBackUrl.matches('^https://.*')
+        && d.legalDocUrl is string && d.legalDocUrl.size() > 10 && d.legalDocUrl.size() <= 1500
+        && d.legalDocUrl.matches('^https://.*')
+        && d.updatedAt == request.time;
+    }
+
+    match /pitch_verifications/{pitchId} {
+      allow read: if isAdmin()
+        || (isOwner() && get(/databases/$(database)/documents/pitches/$(pitchId)).data.ownerId == request.auth.uid);
+      allow create, update: if validPitchVerification(pitchId);
+      allow delete: if isAdmin();
     }
 
     // ===== BOOKINGS =====

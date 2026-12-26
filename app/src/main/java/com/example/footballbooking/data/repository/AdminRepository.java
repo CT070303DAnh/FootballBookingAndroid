@@ -7,6 +7,7 @@ import com.google.android.gms.tasks.Tasks;
 
 import com.example.footballbooking.data.model.Booking;
 import com.example.footballbooking.data.model.Pitch;
+import com.example.footballbooking.data.model.PitchVerification;
 import com.example.footballbooking.data.model.User;
 import com.example.footballbooking.data.remote.RetrofitClient;
 import com.example.footballbooking.data.remote.api.AdminUserApi;
@@ -462,6 +463,20 @@ public class AdminRepository {
     // ============================================================
     // BOOKING MONITORING (View Only)
     // ============================================================
+
+    public void getPitchVerification(String pitchId, MutableLiveData<Resource<PitchVerification>> result) {
+        if (pitchId == null || pitchId.trim().isEmpty()) {
+            result.setValue(Resource.error("ID sân không hợp lệ", null));
+            return;
+        }
+        result.setValue(Resource.loading(null));
+        mDb.collection(Constants.COL_PITCH_VERIFICATIONS).document(pitchId).get()
+                .addOnSuccessListener(snap -> {
+                    PitchVerification data = snap.exists() ? snap.toObject(PitchVerification.class) : null;
+                    result.setValue(Resource.success(data));
+                })
+                .addOnFailureListener(e -> result.setValue(Resource.error(e.getMessage(), null)));
+    }
 
     public void getAllBookings(MutableLiveData<Resource<List<Booking>>> result) {
         result.setValue(Resource.loading(null));

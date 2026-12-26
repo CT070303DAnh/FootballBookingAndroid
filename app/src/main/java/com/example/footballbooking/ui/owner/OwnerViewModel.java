@@ -1,12 +1,15 @@
 package com.example.footballbooking.ui.owner;
 
+import android.content.Context;
 import android.net.Uri;
+import androidx.annotation.Nullable;
 
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
 import com.example.footballbooking.data.model.Booking;
 import com.example.footballbooking.data.model.Pitch;
+import com.example.footballbooking.data.model.PitchVerification;
 import com.example.footballbooking.data.model.User;
 import com.example.footballbooking.data.remote.api.OwnerPitchApi;
 import com.example.footballbooking.data.repository.OwnerRepository;
@@ -46,6 +49,7 @@ public class OwnerViewModel extends ViewModel {
     private final MutableLiveData<Resource<Pitch>>         pitchCreateResult = new MutableLiveData<>();
     private final MutableLiveData<Resource<OwnerPitchApi.TimeSlotsResponse>> pitchSlotsResult = new MutableLiveData<>();
     private final MutableLiveData<Resource<OwnerPitchApi.UpdateTimeSlotsResponse>> savePitchSlotsResult = new MutableLiveData<>();
+    private final MutableLiveData<Resource<PitchVerification>> pitchVerificationResult = new MutableLiveData<>();
 
     private String currentReportMonth;
 
@@ -84,6 +88,7 @@ public class OwnerViewModel extends ViewModel {
     public MutableLiveData<Resource<Pitch>>          getPitchCreateResult(){ return pitchCreateResult; }
     public MutableLiveData<Resource<OwnerPitchApi.TimeSlotsResponse>> getPitchSlotsResult() { return pitchSlotsResult; }
     public MutableLiveData<Resource<OwnerPitchApi.UpdateTimeSlotsResponse>> getSavePitchSlotsResult() { return savePitchSlotsResult; }
+    public MutableLiveData<Resource<PitchVerification>> getPitchVerificationResult() { return pitchVerificationResult; }
     public String getCurrentReportMonth()                                  { return currentReportMonth; }
 
     // ============================================================
@@ -102,6 +107,42 @@ public class OwnerViewModel extends ViewModel {
                 currentOwner.getDisplayName(),
                 currentOwner.getPhoneNumber(),
                 pitchCreateResult);
+    }
+
+    public void createPitchWithVerification(Context context, Pitch pitch,
+                                            Uri cccdFrontUri, Uri cccdBackUri,
+                                            Uri legalDocUri, Uri pitchPhotoUri) {
+        if (currentOwner == null) return;
+        ownerRepository.createMyPitchWithVerification(
+                context.getApplicationContext(),
+                pitch,
+                currentOwner.getUid(),
+                currentOwner.getDisplayName(),
+                currentOwner.getPhoneNumber(),
+                cccdFrontUri, cccdBackUri, legalDocUri, pitchPhotoUri,
+                pitchCreateResult);
+    }
+
+    public void updatePitchWithVerification(Context context, Pitch pitch,
+                                            @Nullable Uri newCccdFrontUri, @Nullable Uri newCccdBackUri,
+                                            @Nullable Uri newLegalDocUri, @Nullable Uri newPitchPhotoUri,
+                                            @Nullable PitchVerification existingVerification) {
+        if (currentOwner == null) return;
+        ownerRepository.updateMyPitchWithVerification(
+                context.getApplicationContext(),
+                pitch,
+                currentOwner.getUid(),
+                newCccdFrontUri, newCccdBackUri, newLegalDocUri, newPitchPhotoUri,
+                existingVerification,
+                actionResult);
+    }
+
+    public void loadPitchVerification(String pitchId) {
+        ownerRepository.loadPitchVerification(pitchId, pitchVerificationResult);
+    }
+
+    public void clearPitchCreateResult() {
+        pitchCreateResult.setValue(null);
     }
 
     public void updatePitch(Pitch pitch) {

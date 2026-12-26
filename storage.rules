@@ -2,11 +2,32 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    function isActiveAdmin() {
+      let userDoc = firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null
+        && userDoc.role == 'admin'
+        && (!('status' in userDoc) || userDoc.status == 'active');
+    }
+
+    function isPitchOwner(pitchId) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/pitches/$(pitchId))
+        && firestore.get(/databases/(default)/documents/pitches/$(pitchId)).data.ownerId == request.auth.uid;
+    }
+
+    // Ảnh thực tế sân bóng — khách đã đăng nhập có thể xem để chọn sân
     match /pitches/{pitchId}/{fileName} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && exists(/databases/(default)/documents/pitches/$(pitchId))
-                   && get(/databases/(default)/documents/pitches/$(pitchId)).data.ownerId == request.auth.uid
+      allow write: if isPitchOwner(pitchId)
+                   && request.resource.size < 5 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+    }
+
+    // Hồ sơ xác minh nhạy cảm (CCCD 2 mặt, giấy tờ đăng ký sân):
+    // Tuyệt đối không cho Customer đọc; chỉ Admin và chính Owner sân đó được truy cập.
+    match /pitch_verification/{pitchId}/{fileName} {
+      allow read: if isActiveAdmin() || isPitchOwner(pitchId);
+      allow write: if isPitchOwner(pitchId)
                    && request.resource.size < 5 * 1024 * 1024
                    && request.resource.contentType.matches('image/.*');
     }

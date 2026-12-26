@@ -24,6 +24,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.bumptech.glide.Glide;
 import com.example.footballbooking.R;
 import com.example.footballbooking.data.model.Pitch;
+import com.example.footballbooking.data.model.PitchVerification;
 import com.example.footballbooking.databinding.DialogAddEditPitchBinding;
 import com.example.footballbooking.ui.owner.OwnerViewModel;
 import com.example.footballbooking.utils.Constants;
@@ -60,12 +61,42 @@ public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implem
     private FusedLocationProviderClient fusedLocationClient;
 
     private Pitch editingPitch;
+    private PitchVerification existingVerification;
+    private Uri cccdFrontUri;
+    private Uri cccdBackUri;
+    private Uri legalDocUri;
+    private Uri pitchPhotoUri;
+    private int activePickerSlot; // 1=cccdFront, 2=cccdBack, 3=legalDoc, 4=pitchPhoto
+    private boolean savingEdit;
 
     private GoogleMap googleMap;
     private Marker locationMarker;
     private LatLng selectedLatLng = new LatLng(21.028511, 105.782302); // Mặc định Hà Nội
 
-    private static final String DEFAULT_PITCH_IMAGE = "https://images.unsplash.com/photo-1574629810360-7efbbe195018?q=80&w=800";
+    private final ActivityResultLauncher<String> imagePickerLauncher =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri == null || binding == null) return;
+                switch (activePickerSlot) {
+                    case 1:
+                        cccdFrontUri = uri;
+                        showPreview(binding.ivCccdFront, binding.tvStatusCccdFront, uri, "✓ Đã chọn CCCD mặt trước");
+                        break;
+                    case 2:
+                        cccdBackUri = uri;
+                        showPreview(binding.ivCccdBack, binding.tvStatusCccdBack, uri, "✓ Đã chọn CCCD mặt sau");
+                        break;
+                    case 3:
+                        legalDocUri = uri;
+                        showPreview(binding.ivLegalDoc, binding.tvStatusLegalDoc, uri, "✓ Đã chọn giấy tờ sân");
+                        break;
+                    case 4:
+                        pitchPhotoUri = uri;
+                        showPreview(binding.ivPitchPhoto, binding.tvStatusPitchPhoto, uri, "✓ Đã chọn ảnh thực tế sân");
+                        break;
+                    default:
+                        break;
+                }
+            });
 
     private final ActivityResultLauncher<String> locationPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
@@ -128,15 +159,60 @@ public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implem
             }
         }
 
+        ownerViewModel.clearPitchCreateResult();
         setupDropdowns();
         setupFields();
         setupMap();
         setupListeners();
 
         ownerViewModel.getPitchCreateResult().observe(getViewLifecycleOwner(), resource -> {
-            if (resource == null) return;
+            if (binding == null || resource == null) return;
+            setSavingState(resource.isLoading());
             if (resource.isSuccess() && resource.data != null) {
+                ownerViewModel.clearPitchCreateResult();
                 dismiss();
+            } else if (resource.isError()) {
+                if (resource.data != null) {
+                    // Sân đã tạo trên Firestore nhưng bước upload ảnh bị lỗi -> giữ pitchId để retry
+                    editingPitch = resource.data;
+                    binding.btnManageSlots.setVisibility(View.VISIBLE);
+                }
+                Snackbar.make(binding.getRoot(),
+                        resource.message != null ? resource.message : "Đăng sân thất bại",
+                        Snackbar.LENGTH_LONG).show();
+            }
+        });
+
+        ownerViewModel.getActionResult().observe(getViewLifecycleOwner(), resource -> {
+            if (!savingEdit || binding == null || resource == null) return;
+            setSavingState(resource.isLoading());
+            if (resource.isSuccess()) {
+                savingEdit = false;
+                dismiss();
+            } else if (resource.isError()) {
+                savingEdit = false;
+                Snackbar.make(binding.getRoot(),
+                        resource.message != null ? resource.message : "Cập nhật thất bại",
+                        Snackbar.LENGTH_LONG).show();
+            }
+        });
+
+        ownerViewModel.getPitchVerificationResult().observe(getViewLifecycleOwner(), resource -> {
+            if (binding == null || editingPitch == null || resource == null) return;
+            if (resource.isSuccess() && resource.data != null) {
+                existingVerification = resource.data;
+                if (cccdFrontUri == null && existingVerification.getCccdFrontUrl() != null) {
+                    showPreviewUrl(binding.ivCccdFront, binding.tvStatusCccdFront,
+                            existingVerification.getCccdFrontUrl(), "✓ Đã lưu CCCD mặt trước");
+                }
+                if (cccdBackUri == null && existingVerification.getCccdBackUrl() != null) {
+                    showPreviewUrl(binding.ivCccdBack, binding.tvStatusCccdBack,
+                            existingVerification.getCccdBackUrl(), "✓ Đã lưu CCCD mặt sau");
+                }
+                if (legalDocUri == null && existingVerification.getLegalDocUrl() != null) {
+                    showPreviewUrl(binding.ivLegalDoc, binding.tvStatusLegalDoc,
+                            existingVerification.getLegalDocUrl(), "✓ Đã lưu giấy tờ sân");
+                }
             }
         });
     }
@@ -166,6 +242,13 @@ public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implem
 
             setAmenityChips(editingPitch.getAmenities());
             binding.btnManageSlots.setVisibility(View.VISIBLE);
+            if (editingPitch.getImageUrls() != null && !editingPitch.getImageUrls().isEmpty()) {
+                showPreviewUrl(binding.ivPitchPhoto, binding.tvStatusPitchPhoto,
+                        editingPitch.getImageUrls().get(0), "✓ Đã có ảnh thực tế sân");
+            }
+            if (editingPitch.getPitchId() != null) {
+                ownerViewModel.loadPitchVerification(editingPitch.getPitchId());
+            }
         } else {
             binding.etPitchPrice.setText("200000");
             binding.btnManageSlots.setVisibility(View.GONE);
@@ -181,6 +264,10 @@ public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implem
 
     private void setupListeners() {
         binding.btnGetLocation.setOnClickListener(v -> checkPermissionAndGetLocation());
+        binding.btnPickCccdFront.setOnClickListener(v -> launchImagePicker(1));
+        binding.btnPickCccdBack.setOnClickListener(v -> launchImagePicker(2));
+        binding.btnPickLegalDoc.setOnClickListener(v -> launchImagePicker(3));
+        binding.btnPickPitchPhoto.setOnClickListener(v -> launchImagePicker(4));
         binding.btnCancel.setOnClickListener(v -> dismiss());
         binding.btnSave.setOnClickListener(v -> savePitch());
         binding.btnManageSlots.setOnClickListener(v -> {
@@ -324,17 +411,54 @@ public class PitchAddEditDialogFragment extends BottomSheetDialogFragment implem
         pitch.setLocation(new GeoPoint(selectedLatLng.latitude, selectedLatLng.longitude));
         pitch.setAmenities(getSelectedAmenities());
 
-        if (pitch.getImageUrls() == null || pitch.getImageUrls().isEmpty()) {
-            pitch.setImageUrls(new ArrayList<>(Collections.singletonList(DEFAULT_PITCH_IMAGE)));
-        }
-
         if (editingPitch == null) {
-            ownerViewModel.createPitch(pitch);
-            // Will dismiss in observer
+            if (cccdFrontUri == null || cccdBackUri == null || legalDocUri == null || pitchPhotoUri == null) {
+                Snackbar.make(binding.getRoot(),
+                        "Bắt buộc chọn đủ 4 ảnh: 2 mặt CCCD, giấy tờ sân và ảnh thực tế sân!",
+                        Snackbar.LENGTH_LONG).show();
+                return;
+            }
+            ownerViewModel.createPitchWithVerification(
+                    requireContext(), pitch, cccdFrontUri, cccdBackUri, legalDocUri, pitchPhotoUri);
         } else {
-            ownerViewModel.updatePitch(pitch);
-            dismiss();
+            boolean hasFront = cccdFrontUri != null || (existingVerification != null && existingVerification.getCccdFrontUrl() != null);
+            boolean hasBack = cccdBackUri != null || (existingVerification != null && existingVerification.getCccdBackUrl() != null);
+            boolean hasLegal = legalDocUri != null || (existingVerification != null && existingVerification.getLegalDocUrl() != null);
+            boolean hasPitchImg = pitchPhotoUri != null || (pitch.getImageUrls() != null && !pitch.getImageUrls().isEmpty());
+            if (!hasFront || !hasBack || !hasLegal || !hasPitchImg) {
+                Snackbar.make(binding.getRoot(),
+                        "Vui lòng bổ sung đủ 4 ảnh xác minh (2 mặt CCCD, giấy tờ sân, ảnh thực tế sân)!",
+                        Snackbar.LENGTH_LONG).show();
+                return;
+            }
+            savingEdit = true;
+            ownerViewModel.updatePitchWithVerification(
+                    requireContext(), pitch, cccdFrontUri, cccdBackUri, legalDocUri, pitchPhotoUri, existingVerification);
         }
+    }
+
+    private void launchImagePicker(int slot) {
+        activePickerSlot = slot;
+        imagePickerLauncher.launch("image/*");
+    }
+
+    private void showPreview(android.widget.ImageView iv, android.widget.TextView tv, Uri uri, String label) {
+        Glide.with(this).load(uri).centerCrop().into(iv);
+        tv.setText(label);
+        tv.setTextColor(requireContext().getColor(R.color.status_approved));
+    }
+
+    private void showPreviewUrl(android.widget.ImageView iv, android.widget.TextView tv, String url, String label) {
+        Glide.with(this).load(url).centerCrop().into(iv);
+        tv.setText(label);
+        tv.setTextColor(requireContext().getColor(R.color.status_approved));
+    }
+
+    private void setSavingState(boolean loading) {
+        binding.progressUpload.setVisibility(loading ? View.VISIBLE : View.GONE);
+        binding.btnSave.setEnabled(!loading);
+        binding.btnCancel.setEnabled(!loading);
+        binding.btnSave.setText(loading ? "Đang tải ảnh…" : "Lưu & Đăng sân");
     }
 
     private void setAmenityChips(List<String> amenities) {
